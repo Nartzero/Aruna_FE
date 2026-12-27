@@ -130,9 +130,9 @@ export const NAV_ITEMS = [
   {
     id: 'cashflow',
     group: 'period_audit',
-    label: 'Cashflow & Forecast 1Q',
+    label: 'Cashflow Kuartalan',
     tab: 'cashflow',
-    title: 'Cashflow & Forecast 1Q',
+    title: 'Cashflow Kuartalan',
     sub: 'Ringkasan kas kuartalan deterministik dan proyeksi 90 hari.',
     modes: ['lean', 'growth', 'enterprise'],
   },

@@ -12,65 +12,65 @@ const QUICK_ACTIONS = [
   {
     id: 'opening_balance',
     title: 'Saldo Awal & Roll-Forward',
-    desc: () => 'Kelompok 1 · Roll-forward saldo terkunci & checklist divisi.',
+    desc: () => 'Kelompok 1 Â· Roll-forward saldo terkunci & checklist divisi.',
   },
   {
     id: 'journals',
     title: 'Jurnal & Approval',
     desc: (role) =>
       role === 'supervisor'
-        ? 'Kelompok 2 · Review & setujui/tolak jurnal pending_review.'
+        ? 'Kelompok 2 Â· Review & setujui/tolak jurnal pending_review.'
         : role === 'staff'
-          ? 'Kelompok 2 · Buat draft double-entry & ajukan review.'
-          : 'Kelompok 2 · Buat draft, ajukan, dual-approval, & reversal.',
+          ? 'Kelompok 2 Â· Buat draft double-entry & ajukan review.'
+          : 'Kelompok 2 Â· Buat draft, ajukan, dual-approval, & reversal.',
   },
   {
     id: 'subledger',
     title: 'Sub-Ledger AR/AP',
     desc: (role) =>
       role === 'supervisor'
-        ? 'Kelompok 2 · Lihat tagihan, pembayaran, pihak, & aset (RO).'
+        ? 'Kelompok 2 Â· Lihat tagihan, pembayaran, pihak, & aset (RO).'
         : role === 'staff'
-          ? 'Kelompok 2 · Akses modul operasional sesuai scope.'
-          : 'Kelompok 2 · Tagihan, pembayaran, pihak, & aset tetap.',
+          ? 'Kelompok 2 Â· Akses modul operasional sesuai scope.'
+          : 'Kelompok 2 Â· Tagihan, pembayaran, pihak, & aset tetap.',
   },
   {
     id: 'cashflow',
-    title: 'Cashflow & Forecast 1Q',
-    desc: () => 'Kelompok 2 · Cashflow kuartalan & simulasi 90 hari.',
+    title: 'Cashflow Kuartalan',
+    desc: () => 'Kelompok 2 Â· Cashflow kuartalan.',
   },
   {
     id: 'audit',
     title: 'Audit AI & Chat',
-    desc: () => 'Kelompok 2 · Audit grounded, triage temuan, & tanya AI.',
+    desc: () => 'Kelompok 2 Â· Audit grounded, triage temuan, & tanya AI.',
   },
   {
     id: 'ai_tracer',
     title: 'AI Tracer & Temuan',
-    desc: () => 'Kelompok 3 · Trace state_hash, review temuan SoD & aturan.',
+    desc: () => 'Kelompok 3 Â· Trace state_hash, review temuan SoD & aturan.',
   },
   {
     id: 'executive',
     title: 'Executive Dashboard',
     desc: (role) =>
       role === 'executive'
-        ? 'Kelompok 3 · 6 chart snapshot finansial LOCKED (RO).'
-        : 'Kelompok 3 · Lihat 6 chart snapshot periode terkunci.',
+        ? 'Kelompok 3 Â· 6 chart snapshot finansial LOCKED (RO).'
+        : 'Kelompok 3 Â· Lihat 6 chart snapshot periode terkunci.',
   },
   {
     id: 'rbac_requests',
     title: 'Delegasi RBAC',
-    desc: () => 'Admin · Antrean perubahan role divisi (TTL 7 hari).',
+    desc: () => 'Admin Â· Antrean perubahan role divisi (TTL 7 hari).',
   },
   {
     id: 'members',
     title: 'Anggota & Rotasi Kode',
-    desc: () => 'Admin · Setujui anggota, atur role/scope, & rotasi kode.',
+    desc: () => 'Admin Â· Setujui anggota, atur role/scope, & rotasi kode.',
   },
   {
     id: 'operating_mode',
     title: 'Mode Operasi',
-    desc: () => 'Admin · Soft-switch Lean, Growth, atau Enterprise.',
+    desc: () => 'Admin Â· Soft-switch Lean, Growth, atau Enterprise.',
   },
 ]
 
@@ -140,7 +140,7 @@ export default function OverviewTab({
             {aiStatus?.data?.api_key_configured ? 'Siap' : 'Belum Diset'}
           </span>
           <span className="kpi-meta">
-            {aiStatus?.data?.model || 'gemini-2.5-flash'} · rules{' '}
+            {aiStatus?.data?.model || 'gemini-2.5-flash'} Â· rules{' '}
             {aiStatus?.data?.rules_version || '-'}
           </span>
         </div>
@@ -288,7 +288,7 @@ export default function OverviewTab({
           <div>
             <div className="kpi-label">Role BE / Bergabung</div>
             <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 2 }}>
-              {roleLabel} · {formatDateID(session.member?.joined_at)}
+              {roleLabel} Â· {formatDateID(session.member?.joined_at)}
             </div>
           </div>
         </div>

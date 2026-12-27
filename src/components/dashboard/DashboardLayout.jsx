@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   checkBackendHealth,
-  checkDbHealth,
   getAITraceRules,
-  getAIStatus,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -20,19 +18,18 @@ import {
   getVisibleNavGroups,
   saveCompanyMode,
 } from '../../utils/rbac'
-import AISettingsPanel from './AISettingsPanel'
-import AuditAITab from './AuditAITab'
-import CashflowForecastTab from './CashflowForecastTab'
-import EnterpriseTab from './EnterpriseTab'
-import JournalsTab from './JournalsTab'
-import MasterAccountsPeriodsTab from './MasterAccountsPeriodsTab'
-import MembersCodesTab from './MembersCodesTab'
+const AISettingsPanel = lazy(() => import('./AISettingsPanel'))
+const AuditAITab = lazy(() => import('./AuditAITab'))
+const CashflowForecastTab = lazy(() => import('./CashflowForecastTab'))
+const EnterpriseTab = lazy(() => import('./EnterpriseTab'))
+const JournalsTab = lazy(() => import('./JournalsTab'))
+const MasterAccountsPeriodsTab = lazy(() => import('./MasterAccountsPeriodsTab'))
+const MembersCodesTab = lazy(() => import('./MembersCodesTab'))
 import FinanceOverview from './FinanceOverview'
 import NavIcon, { ArunaMark } from './NavIcon'
-import ProfileTab from './ProfileTab'
-import SubledgerTab from './SubledgerTab'
-import TasksTab from './TasksTab'
-import './dashboard.css'
+const ProfileTab = lazy(() => import('./ProfileTab'))
+const SubledgerTab = lazy(() => import('./SubledgerTab'))
+const TasksTab = lazy(() => import('./TasksTab'))
 
 export default function DashboardLayout({
   session,
@@ -60,8 +57,6 @@ export default function DashboardLayout({
     }
   }, [sidebarOpen])
   const [health, setHealth] = useState(null)
-  const [, setDbHealth] = useState(null)
-  const [, setAiStatus] = useState(null)
   const [loadingStatus, setLoadingStatus] = useState(false)
   const [copiedToken, setCopiedToken] = useState(false)
   const [notifications, setNotifications] = useState([])
@@ -94,14 +89,8 @@ export default function DashboardLayout({
 
   const refreshStatus = useCallback(async () => {
     setLoadingStatus(true)
-    const [h, db, ai] = await Promise.all([
-      checkBackendHealth(),
-      checkDbHealth(),
-      getAIStatus(),
-    ])
+    const h = await checkBackendHealth()
     setHealth(h)
-    setDbHealth(db)
-    setAiStatus(ai)
     setLoadingStatus(false)
   }, [])
 
@@ -111,12 +100,25 @@ export default function DashboardLayout({
       void loadNotifications()
       void loadOperatingMode()
     }, 0)
-    const timer = window.setInterval(() => {
-      void loadNotifications()
-    }, 20000)
+    let timer
+    function scheduleNotifications() {
+      window.clearTimeout(timer)
+      if (document.visibilityState !== 'visible') return
+      timer = window.setTimeout(() => {
+        void loadNotifications()
+        scheduleNotifications()
+      }, 60000 + Math.random() * 15000)
+    }
+    function handleVisibility() {
+      if (document.visibilityState === 'visible') void loadNotifications()
+      scheduleNotifications()
+    }
+    scheduleNotifications()
+    document.addEventListener('visibilitychange', handleVisibility)
     return () => {
       window.clearTimeout(id)
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', handleVisibility)
     }
   }, [refreshStatus, loadNotifications, loadOperatingMode])
 
@@ -219,7 +221,7 @@ export default function DashboardLayout({
           <div className="dash-brand-left">
             <span className="dash-logo" aria-hidden="true"><ArunaMark /></span>
             <div>
-              <div className="dash-brand-title">aruna.org</div>
+              <div className="dash-brand-title">aruna</div>
               <div className="dash-brand-sub">
                 {session.companyName ||
                   (isAdmin
@@ -239,7 +241,7 @@ export default function DashboardLayout({
             onClick={() => setSidebarOpen(false)}
             aria-label="Tutup menu"
           >
-            ✕
+            âœ•
           </button>
         </div>
 
@@ -395,6 +397,7 @@ export default function DashboardLayout({
         </header>
 
         <main className="dash-content">
+          <Suspense fallback={<div className="empty-state" role="status">Memuat halaman...</div>}>
           {activeTab === 'overview' && (
             <FinanceOverview session={session} operatingMode={operatingMode} onNavigate={handleNavigate} initialView={financeView} key={financeView} />
           )}
@@ -443,11 +446,15 @@ export default function DashboardLayout({
             <AISettingsPanel
               idToken={session.idToken}
               operatingMode={operatingMode}
+              health={health}
+              loadingStatus={loadingStatus}
+              onRefreshStatus={refreshStatus}
             />
           )}
           {activeTab === 'profile' && (
             <ProfileTab session={session} onSessionUpdate={onSessionUpdate} />
           )}
+          </Suspense>
         </main>
       </div>
     </div>

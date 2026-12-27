@@ -275,3 +275,54 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 @media (prefers-reduced-motion:reduce) {
   .dash-sidebar { transition:none; }
 }
+
+/* Shared control sizing and alignment */
+.dash-shell .btn,
+.dash-shell .btn-sm {
+  min-height:44px;
+  height:44px;
+  padding:0 16px;
+  border-radius:var(--radius-button);
+  font-size:14px;
+}
+.dash-shell .dash-input,
+.dash-shell .dash-select,
+.dash-shell .ss-trigger {
+  min-height:44px;
+}
+.dash-shell .ss-trigger-text { font-size:15px; }
+.dash-shell .dash-inline-form,
+.dash-shell .dash-card-head .dash-inline-form {
+  align-items:flex-end;
+  gap:12px;
+}
+.dash-shell .dash-inline-form > div { min-width:0 !important; }
+.dash-shell .dash-card-head .dash-inline-form {
+  flex:1 1 360px;
+  justify-content:flex-end;
+}
+.dash-shell .dash-inline-form > div:not(.table-actions) { flex:1 1 220px; }
+.dash-shell .dash-inline-form > .btn { flex:0 0 auto; }
+.dash-shell .action-field-row {
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:end;
+}
+.dash-shell .ai-q-item { gap:10px; }
+.dash-shell .ai-q-item .dash-select { max-width:440px; }
+.dash-shell .conn-pill,
+.dash-shell .mode-pill,
+.dash-shell .role-pill {
+  min-height:32px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+}
+.dash-shell .notif-btn,
+.dash-shell .dash-menu-btn { width:44px; height:44px; }
+@media (max-width:560px) {
+  .dash-shell .action-field-row { grid-template-columns:minmax(0,1fr); }
+  .dash-shell .dash-inline-form > .btn,
+  .dash-shell .action-field-row .btn { width:100%; }
+  .dash-shell .ai-q-item .dash-select { max-width:none; }
+  .dash-topbar-right { gap:6px; }
+}
