@@ -1,14 +1,17 @@
 import { displayLabel } from '../../utils/displayLabel'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  createChangeRequest,
   createDocument,
   createFixedAsset,
   createParty,
   createPayment,
+  listChangeRequests,
   listDocuments,
   listFixedAssets,
   listParties,
   listPayments,
+  reviewChangeRequest,
   updateDocumentStatus,
 } from '../../services/apiService'
 import {
@@ -148,8 +151,25 @@ function hasDraftData(tabId, form) {
   return false
 }
 
+function entityTypeForSubtab(tabId) {
+  if (tabId === 'documents') return 'document'
+  if (tabId === 'payments') return 'payment'
+  if (tabId === 'parties') return 'party'
+  return 'fixed_asset'
+}
+
+function labelForSubledgerRow(tabId, row) {
+  if (!row) return '-'
+  if (tabId === 'documents') return row.doc_number || row.id
+  if (tabId === 'payments') return row.payment_number || row.id
+  if (tabId === 'parties') return `${row.code || ''} - ${row.name || ''}`.trim()
+  return `${row.asset_code || ''} - ${row.name || ''}`.trim()
+}
+
 export default function SubledgerTab({ idToken, session }) {
-  const isAdmin = getEffectiveRole(session) === 'admin'
+  const effectiveRole = getEffectiveRole(session)
+  const isAdmin = effectiveRole === 'admin'
+  const isSupervisor = effectiveRole === 'supervisor'
   const companyId = session?.companyId || session?.member?.company_id || ''
   const hasToken = Boolean(idToken)
   const idTokenRef = useRef(idToken)
@@ -178,6 +198,14 @@ export default function SubledgerTab({ idToken, session }) {
   const [draftRestored, setDraftRestored] = useState(() =>
     Boolean(readDraft(getDraftKey(companyId, defaultSubtab), {})),
   )
+  const [changeRequests, setChangeRequests] = useState([])
+  const [proposalModal, setProposalModal] = useState(null) // { row, action: 'UPDATE'|'DELETE' }
+  const [proposalReason, setProposalReason] = useState('')
+  const [proposalLabel, setProposalLabel] = useState('')
+  const [proposalError, setProposalError] = useState('')
+  const [crRejectModal, setCrRejectModal] = useState(null)
+  const [crRejectReason, setCrRejectReason] = useState('')
+  const [crRejectError, setCrRejectError] = useState('')
 
   const {
     periods,
@@ -326,7 +354,126 @@ export default function SubledgerTab({ idToken, session }) {
       return
     }
     setRows(Array.isArray(res.data) ? res.data : [])
-  }, [hasToken, activeSubtab])
+    if (isAdmin || isSupervisor) {
+      const crRes = await listChangeRequests({
+        idToken: token,
+        entityType: entityTypeForSubtab(activeSubtab),
+      })
+      if (crRes.ok && Array.isArray(crRes.data)) {
+        setChangeRequests(crRes.data)
+      }
+    }
+  }, [hasToken, activeSubtab, isAdmin, isSupervisor])
+
+  const pendingCRByEntity = useMemo(() => {
+    const map = {}
+    for (const cr of changeRequests) {
+      if (cr.status === 'PENDING_ADMIN_APPROVAL' && cr.entity_id) {
+        map[cr.entity_id] = cr
+      }
+    }
+    return map
+  }, [changeRequests])
+
+  const latestRejectedCRByEntity = useMemo(() => {
+    const map = {}
+    for (const cr of changeRequests) {
+      if (cr.status === 'REJECTED' && cr.entity_id && !map[cr.entity_id]) {
+        map[cr.entity_id] = cr
+      }
+    }
+    return map
+  }, [changeRequests])
+
+  const pendingChangeRequests = useMemo(
+    () => changeRequests.filter((cr) => cr.status === 'PENDING_ADMIN_APPROVAL'),
+    [changeRequests],
+  )
+
+  function openProposalModal(row, action) {
+    setProposalModal({ row, action })
+    setProposalReason('')
+    setProposalError('')
+    if (activeSubtab === 'documents') setProposalLabel(row.doc_number || '')
+    else if (activeSubtab === 'payments') setProposalLabel(row.reference || row.payment_number || '')
+    else setProposalLabel(row.name || '')
+  }
+
+  async function handleSubmitProposal(event) {
+    event.preventDefault()
+    if (!proposalModal) return
+    const reason = proposalReason.trim()
+    if (!reason) {
+      setProposalError('Alasan pengajuan wajib diisi.')
+      return
+    }
+    const { row, action } = proposalModal
+    const entityType = entityTypeForSubtab(activeSubtab)
+    let proposedPayload
+    if (action === 'UPDATE') {
+      if (activeSubtab === 'documents') {
+        proposedPayload = { doc_number: proposalLabel.trim() }
+      } else if (activeSubtab === 'payments') {
+        proposedPayload = { reference: proposalLabel.trim() }
+      } else if (activeSubtab === 'parties') {
+        proposedPayload = { name: proposalLabel.trim() }
+      } else {
+        proposedPayload = { name: proposalLabel.trim() }
+      }
+    }
+    setBusyKey(`cr-${row.id}`)
+    setProposalError('')
+    setError('')
+    setNotice('')
+    const res = await createChangeRequest({
+      idToken: idTokenRef.current,
+      payload: {
+        entity_type: entityType,
+        entity_id: row.id,
+        action,
+        reason,
+        ...(proposedPayload ? { proposed_payload: proposedPayload } : {}),
+      },
+    })
+    setBusyKey('')
+    if (!res.ok) {
+      setProposalError(res.error)
+      return
+    }
+    setProposalModal(null)
+    setNotice(
+      `Pengajuan ${action === 'DELETE' ? 'hapus' : 'edit'} pada ${labelForSubledgerRow(activeSubtab, row)} dikirim ke Admin (PENDING_ADMIN_APPROVAL).`,
+    )
+    await loadSubtab()
+  }
+
+  async function handleReviewCR(cr, decision, reason = '') {
+    if (decision === 'reject' && !reason.trim()) {
+      setCrRejectError('Alasan penolakan wajib diisi.')
+      return false
+    }
+    setBusyKey(`cr-rev-${cr.id}`)
+    setError('')
+    setNotice('')
+    const res = await reviewChangeRequest({
+      idToken: idTokenRef.current,
+      id: cr.id,
+      decision,
+      reason,
+    })
+    setBusyKey('')
+    if (!res.ok) {
+      setError(res.error)
+      return false
+    }
+    setNotice(
+      decision === 'approve'
+        ? `Pengajuan ${cr.action} pada ${cr.entity_label || cr.entity_id} disetujui (ACC) dan diterapkan.`
+        : `Pengajuan ${cr.action} pada ${cr.entity_label || cr.entity_id} ditolak. Data tetap pada state sebelumnya.`,
+    )
+    await loadSubtab()
+    return true
+  }
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -586,6 +733,80 @@ export default function SubledgerTab({ idToken, session }) {
       {notice && (
         <div className="alert alert-success" role="status" style={{ marginBottom: 0 }}>
           {notice}
+        </div>
+      )}
+
+      {isAdmin && pendingChangeRequests.length > 0 && (
+        <div className="dash-form" style={{ borderColor: '#f59e0b', background: 'rgba(245, 158, 11, 0.06)' }}>
+          <div className="dash-card-head" style={{ marginBottom: 8 }}>
+            <h3 className="dash-card-title" style={{ fontSize: 14 }}>
+              Antrean Pengajuan Edit/Hapus Supervisor ({pendingChangeRequests.length})
+            </h3>
+            <span className="status-badge badge-warning" style={{ marginTop: 0 }}>
+              PENDING_ADMIN_APPROVAL
+            </span>
+          </div>
+          <div className="table-wrap">
+            <table className="dash-table">
+              <thead>
+                <tr>
+                  <th>Data &amp; Pemohon</th>
+                  <th>Aksi</th>
+                  <th>Alasan &amp; Usulan</th>
+                  <th>Keputusan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pendingChangeRequests.map((cr) => (
+                  <tr key={cr.id}>
+                    <td>
+                      <code className="mono-chip">{cr.entity_label || cr.entity_id}</code>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+                        Oleh: {cr.requested_by_code || cr.requested_by_email || '-'}
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`status-badge ${cr.action === 'DELETE' ? 'badge-error' : 'badge-warning'}`} style={{ marginTop: 0 }}>
+                        {cr.action}
+                      </span>
+                    </td>
+                    <td style={{ fontSize: 12 }}>
+                      <div><strong>Alasan:</strong> {cr.reason}</div>
+                      {cr.action === 'UPDATE' && cr.proposed_payload && (
+                        <div style={{ color: 'var(--text-muted)', marginTop: 3 }}>
+                          Usulan: {JSON.stringify(cr.proposed_payload)}
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <div className="table-actions">
+                        <button
+                          type="button"
+                          className="btn btn-success btn-sm"
+                          disabled={busyKey === `cr-rev-${cr.id}`}
+                          onClick={() => void handleReviewCR(cr, 'approve')}
+                        >
+                          Setujui (ACC)
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          disabled={busyKey === `cr-rev-${cr.id}`}
+                          onClick={() => {
+                            setCrRejectModal(cr)
+                            setCrRejectReason('')
+                            setCrRejectError('')
+                          }}
+                        >
+                          Tolak
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -1008,35 +1229,78 @@ export default function SubledgerTab({ idToken, session }) {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((d) => (
-                  <tr key={d.id}>
-                    <td>
-                      <code className="mono-chip">{d.doc_number}</code>
-                    </td>
-                    <td>{d.doc_type}</td>
-                    <td>{formatDateID(d.due_date)}</td>
-                    <td>
-                      <span className="status-badge badge-info" style={{ marginTop: 0 }}>
-                        {displayLabel(d.status)}
-                      </span>
-                    </td>
-                    <td className="num">{formatMinorUnit(d.total_amount, d.currency)}</td>
-                    {canWrite && (
+                {rows.map((d) => {
+                  const pendingCR = pendingCRByEntity[d.id] || null
+                  const rejectedCR = latestRejectedCRByEntity[d.id] || null
+                  return (
+                    <tr key={d.id}>
                       <td>
-                        {d.status === 'draft' && (
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            disabled={busyKey === `issue-${d.id}`}
-                            onClick={() => handleIssueDocument(d.id)}
-                          >
-                            {busyKey === `issue-${d.id}` ? 'Memproses...' : 'Terbitkan'}
-                          </button>
+                        <code className="mono-chip">{d.doc_number}</code>
+                        {pendingCR && (
+                          <div style={{ fontSize: 11, color: '#b45309', marginTop: 3 }}>
+                            Pengajuan {pendingCR.action} menunggu ACC Admin
+                          </div>
+                        )}
+                        {!pendingCR && rejectedCR && (
+                          <div style={{ fontSize: 11, color: '#b91c1c', marginTop: 3 }}>
+                            Ditolak Admin: {rejectedCR.rejection_reason || '-'}
+                          </div>
                         )}
                       </td>
-                    )}
-                  </tr>
-                ))}
+                      <td>{d.doc_type}</td>
+                      <td>{formatDateID(d.due_date)}</td>
+                      <td>
+                        <span className="status-badge badge-info" style={{ marginTop: 0 }}>
+                          {displayLabel(d.status)}
+                        </span>
+                        {pendingCR && (
+                          <div style={{ marginTop: 4 }}>
+                            <span className="status-badge badge-warning" style={{ marginTop: 0, fontSize: 10 }}>
+                              PENDING_ADMIN_APPROVAL
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      <td className="num">{formatMinorUnit(d.total_amount, d.currency)}</td>
+                      {canWrite && (
+                        <td>
+                          <div className="table-actions">
+                            {d.status === 'draft' && !pendingCR && (
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                disabled={busyKey === `issue-${d.id}`}
+                                onClick={() => handleIssueDocument(d.id)}
+                              >
+                                {busyKey === `issue-${d.id}` ? 'Memproses...' : 'Terbitkan'}
+                              </button>
+                            )}
+                            {isSupervisor && !pendingCR && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn btn-outline btn-sm"
+                                  disabled={busyKey === `cr-${d.id}`}
+                                  onClick={() => openProposalModal(d, 'UPDATE')}
+                                >
+                                  Ajukan Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-danger btn-sm"
+                                  disabled={busyKey === `cr-${d.id}`}
+                                  onClick={() => openProposalModal(d, 'DELETE')}
+                                >
+                                  Ajukan Hapus
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           )}
@@ -1050,20 +1314,57 @@ export default function SubledgerTab({ idToken, session }) {
                   <th>Tanggal</th>
                   <th>Metode</th>
                   <th className="num">Nominal</th>
+                  {isSupervisor && canWrite && <th>Aksi</th>}
                 </tr>
               </thead>
               <tbody>
-                {rows.map((p) => (
-                  <tr key={p.id}>
-                    <td>
-                      <code className="mono-chip">{p.payment_number}</code>
-                    </td>
-                    <td>{p.direction}</td>
-                    <td>{formatDateID(p.payment_date)}</td>
-                    <td>{p.method}</td>
-                    <td className="num">{formatMinorUnit(p.amount, p.currency)}</td>
-                  </tr>
-                ))}
+                {rows.map((p) => {
+                  const pendingCR = pendingCRByEntity[p.id] || null
+                  const rejectedCR = latestRejectedCRByEntity[p.id] || null
+                  return (
+                    <tr key={p.id}>
+                      <td>
+                        <code className="mono-chip">{p.payment_number}</code>
+                        {pendingCR && (
+                          <div style={{ fontSize: 11, color: '#b45309', marginTop: 3 }}>
+                            PENDING_ADMIN_APPROVAL ({pendingCR.action})
+                          </div>
+                        )}
+                        {!pendingCR && rejectedCR && (
+                          <div style={{ fontSize: 11, color: '#b91c1c', marginTop: 3 }}>
+                            Ditolak Admin: {rejectedCR.rejection_reason || '-'}
+                          </div>
+                        )}
+                      </td>
+                      <td>{p.direction}</td>
+                      <td>{formatDateID(p.payment_date)}</td>
+                      <td>{p.method}</td>
+                      <td className="num">{formatMinorUnit(p.amount, p.currency)}</td>
+                      {isSupervisor && canWrite && (
+                        <td>
+                          {!pendingCR && (
+                            <div className="table-actions">
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                onClick={() => openProposalModal(p, 'UPDATE')}
+                              >
+                                Ajukan Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => openProposalModal(p, 'DELETE')}
+                              >
+                                Ajukan Hapus
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           )}
@@ -1077,27 +1378,66 @@ export default function SubledgerTab({ idToken, session }) {
                   <th>Tipe</th>
                   <th>Email</th>
                   <th>Status</th>
+                  {isSupervisor && canWrite && <th>Aksi</th>}
                 </tr>
               </thead>
               <tbody>
-                {rows.map((p) => (
-                  <tr key={p.id}>
-                    <td>
-                      <code className="mono-chip">{p.code}</code>
-                    </td>
-                    <td>{p.name}</td>
-                    <td>{p.party_type}</td>
-                    <td>{p.email || '-'}</td>
-                    <td>
-                      <span
-                        className={`status-badge ${p.is_active ? 'badge-success' : 'badge-error'}`}
-                        style={{ marginTop: 0 }}
-                      >
-                        {p.is_active ? 'Aktif' : 'Nonaktif'}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                {rows.map((p) => {
+                  const pendingCR = pendingCRByEntity[p.id] || null
+                  const rejectedCR = latestRejectedCRByEntity[p.id] || null
+                  return (
+                    <tr key={p.id}>
+                      <td>
+                        <code className="mono-chip">{p.code}</code>
+                      </td>
+                      <td>
+                        {p.name}
+                        {pendingCR && (
+                          <div style={{ fontSize: 11, color: '#b45309', marginTop: 3 }}>
+                            PENDING_ADMIN_APPROVAL ({pendingCR.action})
+                          </div>
+                        )}
+                        {!pendingCR && rejectedCR && (
+                          <div style={{ fontSize: 11, color: '#b91c1c', marginTop: 3 }}>
+                            Ditolak Admin: {rejectedCR.rejection_reason || '-'}
+                          </div>
+                        )}
+                      </td>
+                      <td>{p.party_type}</td>
+                      <td>{p.email || '-'}</td>
+                      <td>
+                        <span
+                          className={`status-badge ${p.is_active ? 'badge-success' : 'badge-error'}`}
+                          style={{ marginTop: 0 }}
+                        >
+                          {p.is_active ? 'Aktif' : 'Nonaktif'}
+                        </span>
+                      </td>
+                      {isSupervisor && canWrite && (
+                        <td>
+                          {!pendingCR && (
+                            <div className="table-actions">
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                onClick={() => openProposalModal(p, 'UPDATE')}
+                              >
+                                Ajukan Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => openProposalModal(p, 'DELETE')}
+                              >
+                                Ajukan Hapus
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           )}
@@ -1112,28 +1452,229 @@ export default function SubledgerTab({ idToken, session }) {
                   <th>Umur (Bulan)</th>
                   <th className="num">Nilai Perolehan</th>
                   <th>Status</th>
+                  {isSupervisor && canWrite && <th>Aksi</th>}
                 </tr>
               </thead>
               <tbody>
-                {rows.map((a) => (
-                  <tr key={a.id}>
-                    <td>
-                      <code className="mono-chip">{a.asset_code}</code>
-                    </td>
-                    <td>{a.name}</td>
-                    <td>{formatDateID(a.acquisition_date)}</td>
-                    <td>{a.useful_life_months}</td>
-                    <td className="num">{formatMinorUnit(a.acquisition_cost)}</td>
-                    <td>
-                      <span className="status-badge badge-success" style={{ marginTop: 0 }}>
-                        {displayLabel(a.status)}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                {rows.map((a) => {
+                  const pendingCR = pendingCRByEntity[a.id] || null
+                  const rejectedCR = latestRejectedCRByEntity[a.id] || null
+                  return (
+                    <tr key={a.id}>
+                      <td>
+                        <code className="mono-chip">{a.asset_code}</code>
+                      </td>
+                      <td>
+                        {a.name}
+                        {pendingCR && (
+                          <div style={{ fontSize: 11, color: '#b45309', marginTop: 3 }}>
+                            PENDING_ADMIN_APPROVAL ({pendingCR.action})
+                          </div>
+                        )}
+                        {!pendingCR && rejectedCR && (
+                          <div style={{ fontSize: 11, color: '#b91c1c', marginTop: 3 }}>
+                            Ditolak Admin: {rejectedCR.rejection_reason || '-'}
+                          </div>
+                        )}
+                      </td>
+                      <td>{formatDateID(a.acquisition_date)}</td>
+                      <td>{a.useful_life_months}</td>
+                      <td className="num">{formatMinorUnit(a.acquisition_cost)}</td>
+                      <td>
+                        <span className="status-badge badge-success" style={{ marginTop: 0 }}>
+                          {displayLabel(a.status)}
+                        </span>
+                      </td>
+                      {isSupervisor && canWrite && (
+                        <td>
+                          {!pendingCR && (
+                            <div className="table-actions">
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                onClick={() => openProposalModal(a, 'UPDATE')}
+                              >
+                                Ajukan Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => openProposalModal(a, 'DELETE')}
+                              >
+                                Ajukan Hapus
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           )}
+        </div>
+      )}
+
+      {proposalModal && (
+        <div
+          className="quick-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pengajuan Perubahan Sub-Ledger"
+        >
+          <div className="quick-modal-card">
+            <div className="dash-card-head" style={{ marginBottom: 12 }}>
+              <h3 className="dash-card-title" style={{ fontSize: 16 }}>
+                Ajukan {proposalModal.action === 'DELETE' ? 'Hapus' : 'Edit'} —{' '}
+                <code className="mono-chip">{labelForSubledgerRow(activeSubtab, proposalModal.row)}</code>
+              </h3>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setProposalModal(null)}
+              >
+                Tutup
+              </button>
+            </div>
+            <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 0 }}>
+              Perubahan tidak langsung menimpa/menghapus data aktif. Pengajuan dikirim ke Admin
+              dengan status <strong>PENDING_ADMIN_APPROVAL</strong>.
+            </p>
+            {proposalError && (
+              <div className="alert alert-error" role="alert" style={{ marginBottom: 12 }}>
+                {proposalError}
+              </div>
+            )}
+            <form className="dash-form" onSubmit={handleSubmitProposal}>
+              {proposalModal.action === 'UPDATE' && (
+                <div className="field">
+                  <label className="field-label" htmlFor="sl-cr-label">
+                    {activeSubtab === 'documents'
+                      ? 'Nomor Dokumen Usulan'
+                      : activeSubtab === 'payments'
+                        ? 'Referensi Pembayaran Usulan'
+                        : 'Nama Usulan'}
+                  </label>
+                  <input
+                    id="sl-cr-label"
+                    className="dash-input"
+                    value={proposalLabel}
+                    onChange={(e) => setProposalLabel(e.target.value)}
+                    required
+                  />
+                </div>
+              )}
+              <div className="field">
+                <label className="field-label" htmlFor="sl-cr-reason">Alasan Pengajuan (Wajib)</label>
+                <textarea
+                  id="sl-cr-reason"
+                  className="dash-input"
+                  rows={3}
+                  placeholder="Jelaskan alasan edit/hapus untuk persetujuan Admin."
+                  value={proposalReason}
+                  onChange={(e) => {
+                    setProposalReason(e.target.value)
+                    if (proposalError) setProposalError('')
+                  }}
+                  required
+                  autoFocus
+                />
+              </div>
+              <div className="table-actions">
+                <button
+                  type="submit"
+                  className={proposalModal.action === 'DELETE' ? 'btn btn-danger' : 'btn btn-primary'}
+                  disabled={busyKey === `cr-${proposalModal.row.id}`}
+                >
+                  {busyKey === `cr-${proposalModal.row.id}` ? 'Mengirim...' : 'Kirim ke Admin (ACC)'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setProposalModal(null)}
+                >
+                  Batal
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {crRejectModal && (
+        <div
+          className="quick-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tolak Pengajuan Supervisor"
+        >
+          <div className="quick-modal-card">
+            <div className="dash-card-head" style={{ marginBottom: 12 }}>
+              <h3 className="dash-card-title" style={{ fontSize: 16 }}>
+                Tolak Pengajuan {crRejectModal.action} —{' '}
+                <code className="mono-chip">{crRejectModal.entity_label || crRejectModal.entity_id}</code>
+              </h3>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setCrRejectModal(null)}
+              >
+                Tutup
+              </button>
+            </div>
+            {crRejectError && (
+              <div className="alert alert-error" role="alert" style={{ marginBottom: 12 }}>
+                {crRejectError}
+              </div>
+            )}
+            <form
+              className="dash-form"
+              onSubmit={async (e) => {
+                e.preventDefault()
+                const ok = await handleReviewCR(crRejectModal, 'reject', crRejectReason)
+                if (ok) {
+                  setCrRejectModal(null)
+                  setCrRejectReason('')
+                }
+              }}
+            >
+              <div className="field">
+                <label className="field-label" htmlFor="sl-cr-reject-reason">
+                  Alasan Penolakan (Wajib)
+                </label>
+                <textarea
+                  id="sl-cr-reject-reason"
+                  className="dash-input"
+                  rows={3}
+                  placeholder="Alasan ini akan terlihat oleh Supervisor yang mengajukan."
+                  value={crRejectReason}
+                  onChange={(e) => {
+                    setCrRejectReason(e.target.value)
+                    if (crRejectError) setCrRejectError('')
+                  }}
+                  required
+                  autoFocus
+                />
+              </div>
+              <div className="table-actions">
+                <button
+                  type="submit"
+                  className="btn btn-danger"
+                  disabled={busyKey === `cr-rev-${crRejectModal.id}`}
+                >
+                  Konfirmasi Tolak
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setCrRejectModal(null)}
+                >
+                  Batal
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

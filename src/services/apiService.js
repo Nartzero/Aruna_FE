@@ -848,3 +848,39 @@ export function getExecutiveDashboard({ idToken, periodId }) {
     { idToken },
   )
 }
+
+/* =========================
+ * Supervisor Change Requests (PENDING_ADMIN_APPROVAL)
+ * ========================= */
+
+export function createChangeRequest({ idToken, payload }) {
+  return requestJson('/api/v1/change-requests', {
+    method: 'POST',
+    idToken,
+    body: payload,
+  })
+}
+
+export function listChangeRequests({ idToken, entityType = '', status = '' }) {
+  return requestJson(
+    `/api/v1/change-requests${buildQuery({
+      entity_type: entityType,
+      status,
+    })}`,
+    { idToken },
+  )
+}
+
+export function reviewChangeRequest({ idToken, id, decision, reason = '' }) {
+  return requestJson(
+    `/api/v1/change-requests/${encodeURIComponent(id)}/review`,
+    {
+      method: 'POST',
+      idToken,
+      body: {
+        decision,
+        ...(reason.trim() ? { reason: reason.trim() } : {}),
+      },
+    },
+  )
+}

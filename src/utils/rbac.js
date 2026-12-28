@@ -442,7 +442,8 @@ export function getAccessibleSubledgerTabs(session) {
     perms.some((p) => p.startsWith('operations_assets:'))
   const expired = isDelegationExpired(session)
   const isViewer = getRoleScope(session) === 'viewer'
-  const canStaffWrite = !expired && !isViewer
+  const isInactive = getMemberStatus(session) !== 'active'
+  const canStaffWrite = !expired && !isViewer && !isInactive
   const hasAnyOperationalScope = canSales || canProc || canTreasury || canAssets
 
   if (canSales || canProc) {
@@ -494,25 +495,26 @@ export function getJournalPermissions(session) {
   const role = getEffectiveRole(session)
   const roleScope = getRoleScope(session)
   const expired = isDelegationExpired(session)
+  const isInactive = getMemberStatus(session) !== 'active'
   const isViewer = !expired && roleScope === 'viewer'
   const isChecker = !expired && roleScope === 'checker'
+  const activeStaff = role === 'staff' && !isInactive && !expired && !isViewer && !isChecker
+  const activeSupervisor = role === 'supervisor' && !isInactive && !expired && !isViewer
   return {
     canView: role === 'admin' || role === 'supervisor' || role === 'staff',
-    canCreate:
-      role === 'admin' ||
-      (role === 'supervisor' && !expired && !isViewer) ||
-      (role === 'staff' && !isViewer && !isChecker),
-    canSubmit:
-      role === 'admin' ||
-      (role === 'supervisor' && !expired && !isViewer) ||
-      (role === 'staff' && !isViewer && !isChecker),
+    canCreate: role === 'admin' || activeSupervisor || activeStaff,
+    canSubmit: role === 'admin' || activeSupervisor || activeStaff,
     canApprove: role === 'admin' || role === 'supervisor' || isChecker,
-    canDeleteDraft:
-      role === 'admin' ||
-      (role === 'supervisor' && !expired && !isViewer) ||
-      (role === 'staff' && !isViewer && !isChecker),
+    canProposeChange: activeSupervisor,
+    canReviewChangeRequests: role === 'admin',
+    canDeleteDirect: role === 'admin',
+    canDeleteDraft: role === 'admin' || activeSupervisor || activeStaff,
     canReverse: role === 'admin',
   }
+}
+
+export function isPendingAdminApprovalStatus(status) {
+  return String(status || '').trim().toUpperCase() === 'PENDING_ADMIN_APPROVAL'
 }
 
 export function canAccessNavItem(session, itemId, overrideMode = '') {

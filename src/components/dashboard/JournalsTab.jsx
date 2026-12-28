@@ -2,11 +2,14 @@ import { displayLabel } from '../../utils/displayLabel'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   approveJournal,
+  createChangeRequest,
   createJournalDraft,
   deleteJournal,
   getJournal,
+  listChangeRequests,
   listJournals,
   reverseJournal,
+  reviewChangeRequest,
   submitJournal,
   updateJournalDraft,
 } from '../../services/apiService'
@@ -20,7 +23,7 @@ import {
   formatMinorUnit,
   parseDecimalToMinor,
 } from '../../utils/money'
-import { getEffectiveRole, getJournalPermissions } from '../../utils/rbac'
+import { getEffectiveRole, getJournalPermissions, isPendingAdminApprovalStatus } from '../../utils/rbac'
 import { isValidUuid, pickMatchingOpenPeriod } from '../../utils/uuid'
 import QuickMasterModal from '../common/QuickMasterModal'
 import SearchableSelect from '../common/SearchableSelect'
@@ -128,6 +131,16 @@ export default function JournalsTab({ idToken, session }) {
   const [revisionModal, setRevisionModal] = useState(null)
   const [revisionNote, setRevisionNote] = useState('')
   const [revisionError, setRevisionError] = useState('')
+  const [changeRequests, setChangeRequests] = useState([])
+  const [proposalModal, setProposalModal] = useState(null) // { journal, action: 'UPDATE'|'DELETE' }
+  const [proposalReason, setProposalReason] = useState('')
+  const [proposalDesc, setProposalDesc] = useState('')
+  const [proposalNumber, setProposalNumber] = useState('')
+  const [proposalDate, setProposalDate] = useState('')
+  const [proposalError, setProposalError] = useState('')
+  const [crRejectModal, setCrRejectModal] = useState(null)
+  const [crRejectReason, setCrRejectReason] = useState('')
+  const [crRejectError, setCrRejectError] = useState('')
 
   const {
     periods,
@@ -198,7 +211,38 @@ export default function JournalsTab({ idToken, session }) {
       return
     }
     setJournals(Array.isArray(res.data) ? res.data : [])
-  }, [hasToken])
+    if (perms.canProposeChange || perms.canReviewChangeRequests) {
+      const crRes = await listChangeRequests({ idToken: token, entityType: 'journal' })
+      if (crRes.ok && Array.isArray(crRes.data)) {
+        setChangeRequests(crRes.data)
+      }
+    }
+  }, [hasToken, perms.canProposeChange, perms.canReviewChangeRequests])
+
+  const pendingCRByEntity = useMemo(() => {
+    const map = {}
+    for (const cr of changeRequests) {
+      if (cr.status === 'PENDING_ADMIN_APPROVAL' && cr.entity_id) {
+        map[cr.entity_id] = cr
+      }
+    }
+    return map
+  }, [changeRequests])
+
+  const latestRejectedCRByEntity = useMemo(() => {
+    const map = {}
+    for (const cr of changeRequests) {
+      if (cr.status === 'REJECTED' && cr.entity_id && !map[cr.entity_id]) {
+        map[cr.entity_id] = cr
+      }
+    }
+    return map
+  }, [changeRequests])
+
+  const pendingChangeRequests = useMemo(
+    () => changeRequests.filter((cr) => cr.status === 'PENDING_ADMIN_APPROVAL'),
+    [changeRequests],
+  )
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -500,6 +544,84 @@ export default function JournalsTab({ idToken, session }) {
     await loadJournals()
   }
 
+  function openProposalModal(journal, action) {
+    setProposalModal({ journal, action })
+    setProposalReason('')
+    setProposalNumber(journal.journal_number || '')
+    setProposalDesc(journal.description || '')
+    setProposalDate(String(journal.entry_date || '').slice(0, 10))
+    setProposalError('')
+  }
+
+  async function handleSubmitProposal(event) {
+    event.preventDefault()
+    if (!proposalModal) return
+    const reason = proposalReason.trim()
+    if (!reason) {
+      setProposalError('Alasan pengajuan wajib diisi.')
+      return
+    }
+    const { journal, action } = proposalModal
+    setBusyId(`cr-${journal.id}`)
+    setProposalError('')
+    setError('')
+    setNotice('')
+    const payload = {
+      entity_type: 'journal',
+      entity_id: journal.id,
+      action,
+      reason,
+      ...(action === 'UPDATE'
+        ? {
+            proposed_payload: {
+              journal_number: proposalNumber.trim(),
+              description: proposalDesc.trim(),
+              entry_date: proposalDate,
+            },
+          }
+        : {}),
+    }
+    const res = await createChangeRequest({ idToken: idTokenRef.current, payload })
+    setBusyId('')
+    if (!res.ok) {
+      setProposalError(res.error)
+      return
+    }
+    setProposalModal(null)
+    setNotice(
+      `Pengajuan ${action === 'DELETE' ? 'hapus' : 'edit'} jurnal ${journal.journal_number} dikirim ke Admin (PENDING_ADMIN_APPROVAL).`,
+    )
+    await loadJournals()
+  }
+
+  async function handleReviewCR(cr, decision, reason = '') {
+    if (decision === 'reject' && !reason.trim()) {
+      setCrRejectError('Alasan penolakan wajib diisi.')
+      return false
+    }
+    setBusyId(`cr-rev-${cr.id}`)
+    setError('')
+    setNotice('')
+    const res = await reviewChangeRequest({
+      idToken: idTokenRef.current,
+      id: cr.id,
+      decision,
+      reason,
+    })
+    setBusyId('')
+    if (!res.ok) {
+      setError(res.error)
+      return false
+    }
+    setNotice(
+      decision === 'approve'
+        ? `Pengajuan ${cr.action} pada ${cr.entity_label || cr.entity_id} disetujui (ACC) dan diterapkan.`
+        : `Pengajuan ${cr.action} pada ${cr.entity_label || cr.entity_id} ditolak. Data tetap pada state sebelumnya.`,
+    )
+    await loadJournals()
+    return true
+  }
+
   return (
     <>
       <section className="dash-card">
@@ -587,6 +709,80 @@ export default function JournalsTab({ idToken, session }) {
         {notice && (
           <div className="alert alert-success" role="status" style={{ marginBottom: 0 }}>
             {notice}
+          </div>
+        )}
+
+        {isAdmin && pendingChangeRequests.length > 0 && (
+          <div className="dash-form" style={{ borderColor: '#f59e0b', background: 'rgba(245, 158, 11, 0.06)' }}>
+            <div className="dash-card-head" style={{ marginBottom: 8 }}>
+              <h3 className="dash-card-title" style={{ fontSize: 14 }}>
+                Antrean Pengajuan Edit/Hapus Supervisor ({pendingChangeRequests.length})
+              </h3>
+              <span className="status-badge badge-warning" style={{ marginTop: 0 }}>
+                PENDING_ADMIN_APPROVAL
+              </span>
+            </div>
+            <div className="table-wrap">
+              <table className="dash-table">
+                <thead>
+                  <tr>
+                    <th>Jurnal &amp; Pemohon</th>
+                    <th>Aksi</th>
+                    <th>Alasan &amp; Usulan Perubahan</th>
+                    <th>Keputusan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pendingChangeRequests.map((cr) => (
+                    <tr key={cr.id}>
+                      <td>
+                        <code className="mono-chip">{cr.entity_label || cr.entity_id}</code>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+                          Oleh: {cr.requested_by_code || cr.requested_by_email || '-'}
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`status-badge ${cr.action === 'DELETE' ? 'badge-error' : 'badge-warning'}`} style={{ marginTop: 0 }}>
+                          {cr.action}
+                        </span>
+                      </td>
+                      <td style={{ fontSize: 12 }}>
+                        <div><strong>Alasan:</strong> {cr.reason}</div>
+                        {cr.action === 'UPDATE' && cr.proposed_payload && (
+                          <div style={{ color: 'var(--text-muted)', marginTop: 3 }}>
+                            Usulan: #{cr.proposed_payload.journal_number || '-'} · {cr.proposed_payload.description || '-'} · {cr.proposed_payload.entry_date || '-'}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <div className="table-actions">
+                          <button
+                            type="button"
+                            className="btn btn-success btn-sm"
+                            disabled={busyId === `cr-rev-${cr.id}`}
+                            onClick={() => void handleReviewCR(cr, 'approve')}
+                          >
+                            Setujui (ACC)
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            disabled={busyId === `cr-rev-${cr.id}`}
+                            onClick={() => {
+                              setCrRejectModal(cr)
+                              setCrRejectReason('')
+                              setCrRejectError('')
+                            }}
+                          >
+                            Tolak
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
@@ -828,17 +1024,34 @@ export default function JournalsTab({ idToken, session }) {
                       String(j.created_by_code).toUpperCase() === userCode.toUpperCase(),
                   )
                   const isSupervisor = getEffectiveRole(session) === 'supervisor'
+                  const pendingCR = pendingCRByEntity[j.id] || null
+                  const rejectedCR = latestRejectedCRByEntity[j.id] || null
+                  const isLockedPendingAdmin = Boolean(pendingCR) || isPendingAdminApprovalStatus(j.status)
                   const canEditEntry =
+                    !isLockedPendingAdmin &&
                     perms.canCreate &&
                     (statusKey === 'draft' || needsRevision) &&
                     (isAdmin || isOwnEntry)
-                  const canDeleteEntry =
+                  const canProposeEdit =
+                    isSupervisor &&
+                    perms.canProposeChange &&
+                    !isLockedPendingAdmin &&
+                    statusKey !== 'posted' &&
+                    statusKey !== 'reversed'
+                  const canProposeDelete =
+                    isSupervisor &&
+                    perms.canProposeChange &&
+                    !isLockedPendingAdmin &&
+                    statusKey !== 'posted' &&
+                    statusKey !== 'reversed'
+                  const canDeleteDirectEntry =
                     perms.canDeleteDraft &&
+                    !isLockedPendingAdmin &&
                     statusKey !== 'posted' &&
                     statusKey !== 'reversed' &&
-                    (isAdmin || isSupervisor || (statusKey === 'draft' && isOwnEntry))
+                    (isAdmin || (!isSupervisor && statusKey === 'draft' && isOwnEntry))
                   const badge = STATUS_BADGE[statusKey] ?? 'badge-info'
-                  const busy = busyId === j.id || loadingEditId === j.id
+                  const busy = busyId === j.id || loadingEditId === j.id || busyId === `cr-${j.id}`
                   return (
                     <tr key={j.id}>
                       <td>
@@ -864,16 +1077,33 @@ export default function JournalsTab({ idToken, session }) {
                             Catatan koreksi: {reviewNote}
                           </div>
                         )}
+                        {pendingCR && (
+                          <div style={{ fontSize: 11.5, color: '#b45309', marginTop: 3 }}>
+                            Pengajuan {pendingCR.action} menunggu ACC Admin ({pendingCR.requested_by_code}) — Alasan: {pendingCR.reason}
+                          </div>
+                        )}
+                        {!pendingCR && rejectedCR && (
+                          <div style={{ fontSize: 11.5, color: '#b91c1c', marginTop: 3 }}>
+                            Pengajuan {rejectedCR.action} ditolak Admin: {rejectedCR.rejection_reason || '-'}
+                          </div>
+                        )}
                       </td>
                       <td>
                         <span className={`status-badge ${badge}`} style={{ marginTop: 0 }}>
                           {getStatusLabel(j.status)}
                         </span>
+                        {pendingCR && (
+                          <div style={{ marginTop: 4 }}>
+                            <span className="status-badge badge-warning" style={{ marginTop: 0, fontSize: 10 }}>
+                              PENDING_ADMIN_APPROVAL
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td className="num">{formatMinorUnit(totalDebit)}</td>
                       <td>
                         <div className="table-actions">
-                          {canEditEntry && (
+                          {canEditEntry && !isSupervisor && (
                             <button
                               type="button"
                               className="btn btn-outline btn-sm"
@@ -883,7 +1113,17 @@ export default function JournalsTab({ idToken, session }) {
                               {loadingEditId === j.id ? 'Memuat...' : 'Ubah Data'}
                             </button>
                           )}
-                          {perms.canSubmit && (statusKey === 'draft' || needsRevision) && (
+                          {canProposeEdit && (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => openProposalModal(j, 'UPDATE')}
+                              disabled={busy}
+                            >
+                              Ajukan Edit
+                            </button>
+                          )}
+                          {perms.canSubmit && !isLockedPendingAdmin && (statusKey === 'draft' || needsRevision) && (isAdmin || isOwnEntry) && (
                             <button
                               type="button"
                               className="btn btn-outline btn-sm"
@@ -923,7 +1163,17 @@ export default function JournalsTab({ idToken, session }) {
                               Reversal
                             </button>
                           )}
-                          {canDeleteEntry && (
+                          {canProposeDelete && (
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() => openProposalModal(j, 'DELETE')}
+                              disabled={busy}
+                            >
+                              Ajukan Hapus
+                            </button>
+                          )}
+                          {canDeleteDirectEntry && (
                             <button
                               type="button"
                               className="btn btn-danger btn-sm"
@@ -1006,6 +1256,188 @@ export default function JournalsTab({ idToken, session }) {
                   className="btn btn-outline"
                   disabled={busyId === revisionModal.id}
                   onClick={() => setRevisionModal(null)}
+                >
+                  Batal
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {proposalModal && (
+        <div
+          className="quick-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pengajuan Perubahan Supervisor"
+        >
+          <div className="quick-modal-card">
+            <div className="dash-card-head" style={{ marginBottom: 12 }}>
+              <h3 className="dash-card-title" style={{ fontSize: 16 }}>
+                Ajukan {proposalModal.action === 'DELETE' ? 'Hapus' : 'Edit'} —{' '}
+                <code className="mono-chip">{proposalModal.journal.journal_number}</code>
+              </h3>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setProposalModal(null)}
+              >
+                Tutup
+              </button>
+            </div>
+            <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 0 }}>
+              Perubahan tidak langsung menimpa/menghapus data aktif. Pengajuan dikirim ke Admin
+              dengan status <strong>PENDING_ADMIN_APPROVAL</strong>.
+            </p>
+            {proposalError && (
+              <div className="alert alert-error" role="alert" style={{ marginBottom: 12 }}>
+                {proposalError}
+              </div>
+            )}
+            <form className="dash-form" onSubmit={handleSubmitProposal}>
+              {proposalModal.action === 'UPDATE' && (
+                <>
+                  <div className="dash-form-row">
+                    <div className="field">
+                      <label className="field-label" htmlFor="cr-jv-num">Nomor Jurnal</label>
+                      <input
+                        id="cr-jv-num"
+                        className="dash-input field-mono"
+                        value={proposalNumber}
+                        onChange={(e) => setProposalNumber(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="field">
+                      <label className="field-label" htmlFor="cr-jv-date">Tanggal</label>
+                      <input
+                        id="cr-jv-date"
+                        type="date"
+                        className="dash-input"
+                        value={proposalDate}
+                        onChange={(e) => setProposalDate(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor="cr-jv-desc">Deskripsi Usulan</label>
+                    <input
+                      id="cr-jv-desc"
+                      className="dash-input"
+                      value={proposalDesc}
+                      onChange={(e) => setProposalDesc(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
+              <div className="field">
+                <label className="field-label" htmlFor="cr-jv-reason">Alasan Pengajuan (Wajib)</label>
+                <textarea
+                  id="cr-jv-reason"
+                  className="dash-input"
+                  rows={3}
+                  placeholder="Jelaskan alasan edit/hapus untuk persetujuan Admin."
+                  value={proposalReason}
+                  onChange={(e) => {
+                    setProposalReason(e.target.value)
+                    if (proposalError) setProposalError('')
+                  }}
+                  required
+                  autoFocus
+                />
+              </div>
+              <div className="table-actions">
+                <button
+                  type="submit"
+                  className={proposalModal.action === 'DELETE' ? 'btn btn-danger' : 'btn btn-primary'}
+                  disabled={busyId === `cr-${proposalModal.journal.id}`}
+                >
+                  {busyId === `cr-${proposalModal.journal.id}`
+                    ? 'Mengirim...'
+                    : 'Kirim ke Admin (ACC)'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setProposalModal(null)}
+                >
+                  Batal
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {crRejectModal && (
+        <div
+          className="quick-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tolak Pengajuan Supervisor"
+        >
+          <div className="quick-modal-card">
+            <div className="dash-card-head" style={{ marginBottom: 12 }}>
+              <h3 className="dash-card-title" style={{ fontSize: 16 }}>
+                Tolak Pengajuan {crRejectModal.action} —{' '}
+                <code className="mono-chip">{crRejectModal.entity_label || crRejectModal.entity_id}</code>
+              </h3>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setCrRejectModal(null)}
+              >
+                Tutup
+              </button>
+            </div>
+            {crRejectError && (
+              <div className="alert alert-error" role="alert" style={{ marginBottom: 12 }}>
+                {crRejectError}
+              </div>
+            )}
+            <form
+              className="dash-form"
+              onSubmit={async (e) => {
+                e.preventDefault()
+                const ok = await handleReviewCR(crRejectModal, 'reject', crRejectReason)
+                if (ok) {
+                  setCrRejectModal(null)
+                  setCrRejectReason('')
+                }
+              }}
+            >
+              <div className="field">
+                <label className="field-label" htmlFor="cr-reject-reason">
+                  Alasan Penolakan (Wajib)
+                </label>
+                <textarea
+                  id="cr-reject-reason"
+                  className="dash-input"
+                  rows={3}
+                  placeholder="Alasan ini akan terlihat oleh Supervisor yang mengajukan."
+                  value={crRejectReason}
+                  onChange={(e) => {
+                    setCrRejectReason(e.target.value)
+                    if (crRejectError) setCrRejectError('')
+                  }}
+                  required
+                  autoFocus
+                />
+              </div>
+              <div className="table-actions">
+                <button
+                  type="submit"
+                  className="btn btn-danger"
+                  disabled={busyId === `cr-rev-${crRejectModal.id}`}
+                >
+                  Konfirmasi Tolak
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setCrRejectModal(null)}
                 >
                   Batal
                 </button>

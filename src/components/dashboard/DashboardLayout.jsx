@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   checkBackendHealth,
   getAITraceRules,
+  listChangeRequests,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -62,6 +63,8 @@ export default function DashboardLayout({
   const [copiedToken, setCopiedToken] = useState(false)
   const [notifications, setNotifications] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
+  const [pendingJournalCR, setPendingJournalCR] = useState(0)
+  const [pendingSubledgerCR, setPendingSubledgerCR] = useState(0)
   const [notifOpen, setNotifOpen] = useState(false)
   const notifRef = useRef(null)
   const notifButtonRef = useRef(null)
@@ -114,7 +117,20 @@ export default function DashboardLayout({
       setNotifications(Array.isArray(res.data.items) ? res.data.items : [])
       setUnreadCount(Number(res.data.unread_count || 0))
     }
-  }, [session.idToken])
+    const role = getEffectiveRole(session)
+    if (role === 'admin' || role === 'supervisor') {
+      const crRes = await listChangeRequests({
+        idToken: session.idToken,
+        status: 'PENDING_ADMIN_APPROVAL',
+      })
+      if (crRes.ok && Array.isArray(crRes.data)) {
+        const jCount = crRes.data.filter((x) => x.entity_type === 'journal').length
+        const sCount = crRes.data.filter((x) => x.entity_type !== 'journal').length
+        setPendingJournalCR(jCount)
+        setPendingSubledgerCR(sCount)
+      }
+    }
+  }, [session])
 
   const refreshStatus = useCallback(async () => {
     setLoadingStatus(true)
@@ -194,7 +210,11 @@ export default function DashboardLayout({
     }
     if (itemId === 'executive') return 'LOCKED'
     if (itemId === 'rbac_requests' && !isAdmin) return 'Ajukan'
+    if (itemId === 'journals' && pendingJournalCR > 0) {
+      return `${pendingJournalCR} ACC`
+    }
     if (itemId === 'subledger') {
+      if (pendingSubledgerCR > 0) return `${pendingSubledgerCR} ACC`
       const hasWrite = getAccessibleSubledgerTabs(session).some((t) => t.canWrite)
       return hasWrite ? '' : 'RO'
     }
