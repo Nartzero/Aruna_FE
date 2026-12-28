@@ -1,8 +1,56 @@
+import { auth } from '../lib/firebase'
+
 const DEFAULT_API_BASE_URL = 'http://localhost:8080'
 
 export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL
 ).replace(/\/+$/, '')
+
+let inFlightTokenRefreshPromise = null
+
+/**
+ * Mengambil Firebase ID token terbaru dari SDK (auto-refresh bila hampir/sudah expired).
+ * Menggunakan mekanisme single-flight saat forceRefresh=true agar request paralel
+ * berbagi satu promise refresh yang sama (tidak memicu OTP atau logout).
+ */
+async function resolveLatestIdToken({ fallbackToken = '', forceRefresh = false } = {}) {
+  const user = auth?.currentUser
+  if (!user) {
+    return forceRefresh ? '' : String(fallbackToken || '').trim()
+  }
+
+  if (!forceRefresh) {
+    try {
+      const freshToken = await user.getIdToken(false)
+      return freshToken || String(fallbackToken || '').trim()
+    } catch {
+      return String(fallbackToken || '').trim()
+    }
+  }
+
+  if (!inFlightTokenRefreshPromise) {
+    inFlightTokenRefreshPromise = Promise.resolve()
+      .then(() => user.getIdToken(true))
+      .catch(() => '')
+      .finally(() => {
+        inFlightTokenRefreshPromise = null
+      })
+  }
+  return inFlightTokenRefreshPromise
+}
+
+export function normalizeAccessCode(value) {
+  return String(value ?? '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\s+/g, '')
+}
+
+export function normalizeCompanyName(value) {
+  return String(value ?? '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 function buildQuery(params = {}) {
   const search = new URLSearchParams()
@@ -15,16 +63,13 @@ function buildQuery(params = {}) {
   return qs ? `?${qs}` : ''
 }
 
-async function requestJson(
-  path,
-  { method = 'GET', idToken = '', memberVersion = null, body } = {},
-) {
+async function executeFetch(path, { method, body, memberVersion, token }) {
   const headers = {}
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
-  if (idToken) {
-    headers.Authorization = `Bearer ${idToken}`
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
   }
   if (memberVersion !== null && memberVersion !== undefined && Number(memberVersion) > 0) {
     headers['X-Member-Version'] = String(memberVersion)
@@ -35,6 +80,7 @@ async function requestJson(
     response = await fetch(`${API_BASE_URL}${path}`, {
       method,
       headers,
+      credentials: 'include',
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
   } catch {
@@ -75,6 +121,53 @@ async function requestJson(
   }
 }
 
+async function requestJson(
+  path,
+  {
+    method = 'GET',
+    idToken = '',
+    memberVersion = null,
+    body,
+    skipAuthRetry = false,
+  } = {},
+) {
+  const shouldAttachAuth = Boolean(idToken)
+  let tokenToUse = shouldAttachAuth
+    ? await resolveLatestIdToken({ fallbackToken: idToken, forceRefresh: false })
+    : ''
+
+  let result = await executeFetch(path, {
+    method,
+    body,
+    memberVersion,
+    token: tokenToUse,
+  })
+
+  // Single-flight 401 retry: refresh Firebase ID token sekali saja lalu retry maksimal 1x.
+  // Tidak pernah memicu OTP, logout, redirect, atau reset state form/modal.
+  if (
+    result.status === 401 &&
+    shouldAttachAuth &&
+    !skipAuthRetry &&
+    auth?.currentUser
+  ) {
+    const refreshedToken = await resolveLatestIdToken({
+      fallbackToken: '',
+      forceRefresh: true,
+    })
+    if (refreshedToken) {
+      result = await executeFetch(path, {
+        method,
+        body,
+        memberVersion,
+        token: refreshedToken,
+      })
+    }
+  }
+
+  return result
+}
+
 /* =========================
  * Health & Status Publik
  * ========================= */
@@ -97,8 +190,9 @@ export function getAIStatus() {
 
 export function checkAvailability({ email = '', companyName = '', fullName = '' }) {
   const body = {}
+  const cleanCompanyName = normalizeCompanyName(companyName)
   if (email.trim()) body.email = email.trim()
-  if (companyName.trim()) body.company_name = companyName.trim()
+  if (cleanCompanyName) body.company_name = cleanCompanyName
   if (fullName.trim()) body.full_name = fullName.trim()
   return requestJson('/api/v1/auth/check-availability', { method: 'POST', body })
 }
@@ -109,59 +203,101 @@ export function bootstrapCompany({
   adminUserCode = '',
   fullName = '',
 }) {
-  const body = { company_name: companyName.trim() }
-  if (adminUserCode.trim()) body.admin_user_code = adminUserCode.trim()
+  const body = { company_name: normalizeCompanyName(companyName) }
+  if (adminUserCode.trim()) body.admin_user_code = normalizeAccessCode(adminUserCode)
   if (fullName.trim()) body.full_name = fullName.trim()
   return requestJson('/api/v1/auth/bootstrap', { method: 'POST', idToken, body })
 }
 
-export function joinCompanyByCode({
+export function normalizeOtpCode(value) {
+  return String(value ?? '').replace(/\D/g, '').slice(0, 5)
+}
+
+export function joinCompany({
   idToken,
-  accessCode,
+  companyId = '',
+  companyName = '',
   userCode = '',
   fullName = '',
 }) {
-  const body = { access_code: accessCode.trim() }
-  if (userCode.trim()) body.user_code = userCode.trim()
+  const body = {}
+  if (companyId.trim()) body.company_id = companyId.trim()
+  if (normalizeCompanyName(companyName)) body.company_name = normalizeCompanyName(companyName)
+  if (userCode.trim()) body.user_code = normalizeAccessCode(userCode)
   if (fullName.trim()) body.full_name = fullName.trim()
   return requestJson('/api/v1/members/join', { method: 'POST', idToken, body })
 }
 
-export function verifyOperatorAccess({ idToken, companyName, accessCode }) {
-  return requestJson('/api/v1/auth/operator/verify', {
+export function requestLoginOTP({ idToken, accessType = 'pengguna' }) {
+  return requestJson('/api/v1/auth/otp/request', {
     method: 'POST',
     idToken,
+    skipAuthRetry: true,
     body: {
-      company_name: companyName.trim(),
-      access_code: accessCode.trim(),
+      access_type: accessType,
     },
   })
 }
 
-export function verifyForgotPasswordCompany({ companyName, accessCode }) {
-  return requestJson('/api/v1/auth/forgot-password/verify', {
+export function verifyLoginOTP({
+  idToken,
+  challengeId,
+  otp,
+  accessType = 'pengguna',
+}) {
+  return requestJson('/api/v1/auth/otp/verify', {
+    method: 'POST',
+    idToken,
+    skipAuthRetry: true,
+    body: {
+      challenge_id: String(challengeId ?? '').trim(),
+      otp: normalizeOtpCode(otp),
+      access_type: accessType,
+    },
+  })
+}
+
+export function getAuthMe({ idToken }) {
+  return requestJson('/api/v1/auth/me', {
+    method: 'GET',
+    idToken,
+  })
+}
+
+export function getLoginOTPStatus({ idToken }) {
+  return requestJson('/api/v1/auth/otp/status', {
+    method: 'GET',
+    idToken,
+  })
+}
+
+export function logoutSession() {
+  return requestJson('/api/v1/auth/logout', {
+    method: 'POST',
+  })
+}
+
+export function requestForgotPasswordOTP({ email }) {
+  return requestJson('/api/v1/auth/forgot-password/otp/request', {
     method: 'POST',
     body: {
-      company_name: companyName.trim(),
-      access_code: accessCode.trim(),
+      email: email.trim().toLowerCase(),
     },
   })
 }
 
 export function resetForgotPassword({
-  resetToken,
-  companyName,
-  accessCode,
+  challengeId,
   email,
+  otp,
   newPassword,
 }) {
   return requestJson('/api/v1/auth/forgot-password/reset', {
     method: 'POST',
     body: {
-      reset_token: resetToken.trim(),
-      company_name: companyName.trim(),
-      access_code: accessCode.trim(),
+      challenge_id: String(challengeId ?? '').trim(),
       email: email.trim().toLowerCase(),
+      otp: normalizeOtpCode(otp),
       new_password: newPassword,
     },
   })
@@ -355,7 +491,7 @@ export function rotateCodeManual({ idToken, companyName, recipients }) {
     method: 'POST',
     idToken,
     body: {
-      company_name: companyName.trim(),
+      company_name: normalizeCompanyName(companyName),
       recipients,
     },
   })
@@ -404,25 +540,11 @@ export function reverseJournal({ idToken, journalId, reversalNumber }) {
 }
 
 /* =========================
- * Cashflow & Forecast 1Q
+ * Cashflow Kuartalan
  * ========================= */
 
 export function getQuarterlyCashflow({ idToken, periodId }) {
   return requestJson(`/api/v1/cashflow/quarterly${buildQuery({ period_id: periodId })}`, {
-    idToken,
-  })
-}
-
-export function createForecast1Q({ idToken, payload }) {
-  return requestJson('/api/v1/forecasts/1q', {
-    method: 'POST',
-    idToken,
-    body: payload,
-  })
-}
-
-export function getForecastById({ idToken, forecastId }) {
-  return requestJson(`/api/v1/forecasts/${encodeURIComponent(forecastId.trim())}`, {
     idToken,
   })
 }

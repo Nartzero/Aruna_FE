@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   bootstrapCompany,
   checkAvailability,
-  joinCompanyByCode,
-  verifyOperatorAccess,
+  getLoginOTPStatus,
+  joinCompany,
+  normalizeCompanyName,
+  requestLoginOTP,
+  verifyLoginOTP,
 } from '../services/apiService'
 import {
   cleanupFirebaseUser,
@@ -14,8 +17,8 @@ import {
   registerFirebaseAccount,
 } from '../services/authService'
 import ForgotPasswordCard from '../components/ForgotPasswordCard'
-import GeneratedCodeCard from '../components/GeneratedCodeCard'
 import OperatingModeOnboardingCard from '../components/OperatingModeOnboardingCard'
+import OtpVerificationCard from '../components/OtpVerificationCard'
 import RoleSelector from '../components/RoleSelector'
 import { getSavedCompanyMode, saveCompanyMode } from '../utils/rbac'
 import '../App.css'
@@ -34,7 +37,6 @@ const PASSWORD_RULES = [
 const INITIAL_FORM = {
   fullName: '',
   companyName: '',
-  companyCode: '',
   adminUserCode: '',
   email: '',
   password: '',
@@ -123,25 +125,18 @@ function GoogleIcon() {
   )
 }
 
-function validateCompanyFields(accessType, mode, form) {
-  if (accessType === 'operator') {
-    if (form.companyName.trim().length < 2) {
+function validateCompanyFields(mode, form) {
+  if (mode === 'register') {
+    const cleanName = normalizeCompanyName(form.companyName)
+    if (cleanName.length < 2) {
       return 'Nama perusahaan wajib diisi minimal 2 karakter.'
     }
-    if (mode === 'login' && form.companyCode.trim().length < 4) {
-      return 'Kode perusahaan yang dibuat oleh backend wajib diisi.'
-    }
-    return ''
-  }
-
-  if (form.companyCode.trim().length < 4) {
-    return 'Kode perusahaan wajib diisi.'
   }
   return ''
 }
 
-function validateForm(accessType, mode, form, { requireCredentials = true } = {}) {
-  const companyError = validateCompanyFields(accessType, mode, form)
+function validateForm(mode, form, { requireCredentials = true } = {}) {
+  const companyError = validateCompanyFields(mode, form)
   if (companyError) return companyError
 
   if (!requireCredentials) return ''
@@ -177,6 +172,8 @@ function validateForm(accessType, mode, form, { requireCredentials = true } = {}
 
 export default function AuthPage({
   initialNotice = '',
+  pendingOtpAuth = null,
+  onPendingOtpHandled,
   onAuthenticated,
   onAuthFlowChange,
 }) {
@@ -186,27 +183,70 @@ export default function AuthPage({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState(initialNotice)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [showCompanyCode, setShowCompanyCode] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [generatedCompany, setGeneratedCompany] = useState(null)
-  const [onboardingStep, setOnboardingStep] = useState('code') // 'code' | 'mode'
   const [showForgotPassword, setShowForgotPassword] = useState(false)
+  const [otpChallenge, setOtpChallenge] = useState(null)
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false)
+  const [isResendingOtp, setIsResendingOtp] = useState(false)
+  const [otpError, setOtpError] = useState('')
+  const [otpNotice, setOtpNotice] = useState('')
+  const restoredOtpUidRef = useRef('')
+
+  // Restore active OTP challenge & remaining cooldown read-only on page refresh.
+  // NEVER triggers requestLoginOTP (never sends a new Resend email).
+  useEffect(() => {
+    const uid = pendingOtpAuth?.user?.uid || ''
+    if (!uid || !pendingOtpAuth?.idToken) return undefined
+    if (restoredOtpUidRef.current === uid) return undefined
+    restoredOtpUidRef.current = uid
+
+    let cancelled = false
+    ;(async () => {
+      const res = await getLoginOTPStatus({ idToken: pendingOtpAuth.idToken })
+      if (cancelled) return
+      if (res.ok && res.data?.active && res.data?.challenge_id) {
+        setOtpError('')
+        setOtpNotice(
+          `Masukkan kode OTP 5 digit yang telah dikirim ke ${res.data.email_masked || pendingOtpAuth.user?.email}.`,
+        )
+        setOtpChallenge({
+          challengeId: res.data.challenge_id,
+          emailMasked: res.data.email_masked || pendingOtpAuth.user?.email || '',
+          expiresAt: res.data.expires_at,
+          resendAvailableIn: Math.max(0, Number(res.data.resend_available_in) || 0),
+          user: pendingOtpAuth.user,
+          profile: pendingOtpAuth.profile,
+          idToken: pendingOtpAuth.idToken,
+          accessType: pendingOtpAuth.accessType || 'pengguna',
+        })
+        onAuthFlowChange?.(true)
+      } else {
+        onPendingOtpHandled?.()
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [pendingOtpAuth, onAuthFlowChange, onPendingOtpHandled])
 
   useEffect(() => {
+    if (otpChallenge) {
+      document.title = 'Verifikasi Email OTP — aruna'
+      return
+    }
     if (generatedCompany) {
-      document.title =
-        onboardingStep === 'mode'
-          ? 'Pilih Jenis Perusahaan — aruna.org'
-          : 'Kode Perusahaan Dibuat — aruna.org'
+      document.title = 'Pilih Jenis Perusahaan — aruna'
       return
     }
     if (showForgotPassword) {
-      document.title = 'Lupa Kata Sandi — aruna.org'
+      document.title = 'Lupa Kata Sandi — aruna'
       return
     }
     if (!accessType) {
-      document.title = 'Pilih Akses Masuk — aruna.org'
+      document.title = 'Pilih Akses Masuk — aruna'
       return
     }
     const roleLabel = accessType === 'operator' ? 'Operator' : 'Pengguna'
@@ -216,8 +256,8 @@ export default function AuthPage({
         : accessType === 'operator'
           ? 'Daftar Perusahaan'
           : 'Daftar Akun'
-    document.title = `${actionLabel} (${roleLabel}) — aruna.org`
-  }, [accessType, mode, generatedCompany, onboardingStep, showForgotPassword])
+    document.title = `${actionLabel} (${roleLabel}) — aruna`
+  }, [accessType, mode, generatedCompany, showForgotPassword, otpChallenge])
 
   function handleSelectAccess(nextAccess) {
     setAccessType(nextAccess)
@@ -225,11 +265,13 @@ export default function AuthPage({
     setForm(INITIAL_FORM)
     setError('')
     setNotice('')
-    setShowCompanyCode(false)
     setShowPassword(false)
     setShowConfirmPassword(false)
     setGeneratedCompany(null)
     setShowForgotPassword(false)
+    setOtpChallenge(null)
+    setOtpError('')
+    setOtpNotice('')
   }
 
   function handleBackToSelector() {
@@ -240,6 +282,9 @@ export default function AuthPage({
     setNotice('')
     setGeneratedCompany(null)
     setShowForgotPassword(false)
+    setOtpChallenge(null)
+    setOtpError('')
+    setOtpNotice('')
   }
 
   function handleSwitchMode(nextMode) {
@@ -251,7 +296,6 @@ export default function AuthPage({
     setForm((prev) => ({
       ...INITIAL_FORM,
       companyName: prev.companyName,
-      companyCode: nextMode === 'login' ? prev.companyCode : '',
       email: prev.email,
     }))
   }
@@ -262,56 +306,174 @@ export default function AuthPage({
     if (error) setError('')
   }
 
-  async function resolveBackendForSession({ idToken }) {
-    if (accessType === 'operator') {
-      const res = await verifyOperatorAccess({
-        idToken,
-        companyName: form.companyName,
-        accessCode: form.companyCode,
-      })
-
-      if (res.ok) {
-        return {
-          ok: true,
-          backendStatus: 'verified',
-          backendMessage: '',
-          member: res.data?.member ?? null,
-          company: res.data?.company ?? null,
-          userProfile: res.data?.user ?? null,
-        }
-      }
-      return {
-        ok: false,
-        error: res.error || 'Akses Operator ditolak oleh backend.',
-      }
-    }
-
-    const res = await joinCompanyByCode({
-      idToken,
-      accessCode: form.companyCode,
+  async function startLoginOtpChallenge(result, targetAccessType = accessType) {
+    const res = await requestLoginOTP({
+      idToken: result.idToken,
+      accessType: targetAccessType,
     })
 
-    if (res.ok) {
-      const member = res.data ?? null
-      return {
-        ok: true,
+    // If backend indicates cooldown with an existing active challenge, open OTP screen
+    // with the remaining server cooldown instead of forcing a logout/new email.
+    if (
+      !res.ok &&
+      res.status === 429 &&
+      res.code === 'OTP_COOLDOWN' &&
+      res.data?.challenge_id
+    ) {
+      setOtpError('')
+      setOtpNotice(
+        res.error ||
+          `Kode OTP masih aktif untuk ${res.data.email_masked || result.user?.email}.`,
+      )
+      setOtpChallenge({
+        challengeId: res.data.challenge_id,
+        emailMasked: res.data.email_masked || result.user?.email || '',
+        expiresAt: res.data.expires_at,
+        resendAvailableIn: Math.max(0, Number(res.data.resend_available_in) || 60),
+        user: result.user,
+        profile: result.profile,
+        idToken: result.idToken,
+        accessType: targetAccessType,
+      })
+      return
+    }
+
+    if (!res.ok || !res.data?.challenge_id) {
+      await logoutAccount().catch(() => {})
+      throw new Error(res.error || 'Gagal mengirim kode OTP ke email Anda.')
+    }
+
+    setOtpError('')
+    setOtpNotice(
+      `Kode OTP 5 digit telah dikirim ke ${res.data.email_masked || result.user?.email}.`,
+    )
+    setOtpChallenge({
+      challengeId: res.data.challenge_id,
+      emailMasked: res.data.email_masked || result.user?.email || '',
+      expiresAt: res.data.expires_at,
+      resendAvailableIn: Number(res.data.resend_available_in) || 60,
+      user: result.user,
+      profile: result.profile,
+      idToken: result.idToken,
+      accessType: targetAccessType,
+    })
+  }
+
+  async function handleVerifyOtp(otpCode) {
+    if (!otpChallenge) return
+    setOtpError('')
+    setOtpNotice('')
+    setIsVerifyingOtp(true)
+
+    try {
+      const res = await verifyLoginOTP({
+        idToken: otpChallenge.idToken,
+        challengeId: otpChallenge.challengeId,
+        otp: otpCode,
+        accessType: otpChallenge.accessType,
+      })
+
+      if (!res.ok) {
+        setOtpError(res.error || 'Kode OTP tidak valid atau sudah kedaluwarsa.')
+        return
+      }
+
+      const member = res.data?.member ?? null
+      const company = res.data?.company ?? null
+      const userProfile = res.data?.user ?? otpChallenge.profile
+      const resolvedCompanyId = company?.id || member?.company_id || ''
+      const resolvedMode =
+        company?.operating_mode ||
+        member?.operating_mode ||
+        getSavedCompanyMode(resolvedCompanyId) ||
+        'lean'
+      if (resolvedCompanyId && resolvedMode) {
+        saveCompanyMode(resolvedCompanyId, resolvedMode)
+      }
+
+      onAuthenticated?.({
+        user: otpChallenge.user,
+        profile: userProfile,
+        idToken: otpChallenge.idToken,
+        accessType: otpChallenge.accessType,
+        companyId: resolvedCompanyId,
+        operatingMode: resolvedMode,
+        companyName: company?.name || '',
         backendStatus: member?.status === 'active' ? 'verified' : 'pending',
         backendMessage:
           member?.status === 'active'
             ? ''
             : 'Permintaan bergabung terkirim. Menunggu persetujuan Operator/Admin.',
         member,
-        company: null,
-        userProfile: null,
-      }
-    }
-    return {
-      ok: false,
-      error: res.error || 'Akses Pengguna ditolak oleh backend.',
+      })
+      setOtpChallenge(null)
+      setForm(INITIAL_FORM)
+      onAuthFlowChange?.(false)
+    } catch (err) {
+      setOtpError(mapAuthError(err))
+    } finally {
+      setIsVerifyingOtp(false)
     }
   }
 
-  async function handleOperatorBootstrap(idToken, user, fullName = '') {
+  async function handleResendOtp() {
+    if (!otpChallenge) return false
+    setOtpError('')
+    setOtpNotice('')
+    setIsResendingOtp(true)
+
+    try {
+      const res = await requestLoginOTP({
+        idToken: otpChallenge.idToken,
+        accessType: otpChallenge.accessType,
+      })
+
+      if (!res.ok || !res.data?.challenge_id) {
+        if (res.status === 429 && res.code === 'OTP_COOLDOWN' && res.data?.resend_available_in) {
+          setOtpChallenge((prev) => ({
+            ...prev,
+            resendAvailableIn: Number(res.data.resend_available_in) || 60,
+          }))
+        }
+        setOtpError(res.error || 'Gagal mengirim ulang kode OTP.')
+        return false
+      }
+
+      setOtpChallenge((prev) => ({
+        ...prev,
+        challengeId: res.data.challenge_id,
+        emailMasked: res.data.email_masked || prev.emailMasked,
+        expiresAt: res.data.expires_at,
+        resendAvailableIn: Number(res.data.resend_available_in) || 60,
+      }))
+      setOtpNotice(
+        `Kode OTP baru telah dikirim ke ${res.data.email_masked || otpChallenge.emailMasked}.`,
+      )
+      return true
+    } catch (err) {
+      setOtpError(mapAuthError(err))
+      return false
+    } finally {
+      setIsResendingOtp(false)
+    }
+  }
+
+  async function handleCancelOtp() {
+    await logoutAccount().catch(() => {})
+    restoredOtpUidRef.current = ''
+    setOtpChallenge(null)
+    setOtpError('')
+    setOtpNotice('')
+    onPendingOtpHandled?.()
+    onAuthFlowChange?.(false)
+  }
+
+  async function handleOperatorBootstrap(
+    idToken,
+    user,
+    fullName = '',
+    { isNewUser = true } = {},
+  ) {
     const res = await bootstrapCompany({
       idToken,
       companyName: form.companyName,
@@ -320,28 +482,29 @@ export default function AuthPage({
     })
 
     if (!res.ok) {
-      await cleanupFirebaseUser(user)
+      if (isNewUser) {
+        await cleanupFirebaseUser(user)
+      } else {
+        await logoutAccount().catch(() => {})
+      }
       throw new Error(res.error)
     }
 
     const company = res.data?.company ?? {}
-    const initialCode = res.data?.initial_code ?? ''
-
     setGeneratedCompany({
-      companyName: company.name || form.companyName.trim(),
+      companyName: company.name || normalizeCompanyName(form.companyName),
       companyId: company.id || '-',
-      initialCode,
-      codeExpiresAt: company.code_expires_at || '',
       email: user?.email || form.email.trim(),
       idToken,
+      user,
+      profile: res.data?.user ?? null,
     })
-    setOnboardingStep('code')
   }
 
   async function handleContinueAfterBootstrap(selectedMode = 'lean') {
-    const prefillName = generatedCompany?.companyName ?? ''
-    const prefillCode = generatedCompany?.initialCode ?? ''
-    const prefillEmail = generatedCompany?.email ?? ''
+    const currentCompany = generatedCompany
+    const prefillName = normalizeCompanyName(currentCompany?.companyName)
+    const prefillEmail = currentCompany?.email ?? ''
     const modeLabelMap = {
       lean: 'UMKM (Lean)',
       growth: 'Growth (Menengah)',
@@ -349,19 +512,33 @@ export default function AuthPage({
     }
     const modeLabel = modeLabelMap[selectedMode] || 'UMKM (Lean)'
 
-    await logoutAccount().catch(() => {})
-    setGeneratedCompany(null)
-    setOnboardingStep('code')
-    setMode('login')
-    setForm({
-      ...INITIAL_FORM,
-      companyName: prefillName,
-      companyCode: prefillCode,
-      email: prefillEmail,
-    })
-    setNotice(
-      `Perusahaan berhasil didaftarkan (role: admin, jenis: ${modeLabel}). Silakan masuk kembali menggunakan kode perusahaan tersebut.`,
-    )
+    try {
+      await startLoginOtpChallenge(
+        {
+          idToken: currentCompany?.idToken,
+          user: currentCompany?.user,
+          profile: currentCompany?.profile,
+        },
+        'operator',
+      )
+      setGeneratedCompany(null)
+      setOtpNotice(
+        `Perusahaan berhasil didaftarkan (${modeLabel}). Kode OTP 5 digit telah dikirim ke email Anda untuk menyelesaikan verifikasi.`,
+      )
+    } catch (err) {
+      setGeneratedCompany(null)
+      setMode('login')
+      setForm({
+        ...INITIAL_FORM,
+        companyName: prefillName,
+        email: prefillEmail,
+      })
+      setError(
+        mapAuthError(err) ||
+          'Perusahaan berhasil dibuat, tetapi pengiriman OTP email gagal. Silakan masuk kembali untuk meminta OTP baru.',
+      )
+      onAuthFlowChange?.(false)
+    }
   }
 
   async function handleSubmit(event) {
@@ -369,7 +546,7 @@ export default function AuthPage({
     setError('')
     setNotice('')
 
-    const validationError = validateForm(accessType, mode, form)
+    const validationError = validateForm(mode, form)
     if (validationError) {
       setError(validationError)
       return
@@ -377,6 +554,7 @@ export default function AuthPage({
 
     setIsSubmitting(true)
     onAuthFlowChange?.(true)
+    let keptAuthFlowOpen = false
 
     try {
       if (mode === 'register' && accessType === 'operator') {
@@ -395,6 +573,7 @@ export default function AuthPage({
           password: form.password,
         })
         await handleOperatorBootstrap(idToken, user, form.fullName)
+        keptAuthFlowOpen = true
         return
       }
 
@@ -413,9 +592,9 @@ export default function AuthPage({
           password: form.password,
         })
 
-        const joinRes = await joinCompanyByCode({
+        const joinRes = await joinCompany({
           idToken,
-          accessCode: form.companyCode,
+          companyName: form.companyName,
           fullName: form.fullName,
         })
 
@@ -428,57 +607,28 @@ export default function AuthPage({
         setMode('login')
         setForm({
           ...INITIAL_FORM,
-          companyCode: form.companyCode.trim(),
+          companyName: normalizeCompanyName(form.companyName),
           email: form.email.trim().toLowerCase(),
         })
         setNotice(
-          'Akun berhasil dibuat (role: user) dan pengajuan bergabung menunggu persetujuan Admin. Silakan masuk kembali.',
+          'Akun berhasil dibuat (role: user) dan pengajuan bergabung menunggu persetujuan Admin. Silakan masuk untuk verifikasi OTP email.',
         )
         return
       }
 
-      // Login flow dengan RBAC ketat: verifikasi role di Firestore via BE terlebih dahulu
+      // Login flow: authenticate with Firebase, then immediately issue 5-digit email OTP via Resend
       const result = await loginAccount({
         email: form.email,
         password: form.password,
       })
-      const backend = await resolveBackendForSession({ idToken: result.idToken })
-      if (!backend.ok) {
-        await logoutAccount().catch(() => {})
-        throw new Error(backend.error)
-      }
-
-      const resolvedCompanyId =
-        backend.company?.id || backend.member?.company_id || ''
-      const resolvedMode =
-        backend.company?.operating_mode ||
-        backend.member?.operating_mode ||
-        getSavedCompanyMode(resolvedCompanyId) ||
-        'lean'
-      if (resolvedCompanyId && resolvedMode) {
-        saveCompanyMode(resolvedCompanyId, resolvedMode)
-      }
-
-      onAuthenticated?.({
-        user: result.user,
-        profile: backend.userProfile || result.profile,
-        idToken: result.idToken,
-        accessType,
-        companyId: resolvedCompanyId,
-        operatingMode: resolvedMode,
-        companyName:
-          backend.company?.name ||
-          (accessType === 'operator' ? form.companyName.trim() : ''),
-        companyCode: form.companyCode.trim(),
-        backendStatus: backend.backendStatus,
-        backendMessage: backend.backendMessage,
-        member: backend.member,
-      })
-      setForm(INITIAL_FORM)
+      await startLoginOtpChallenge(result)
+      keptAuthFlowOpen = true
     } catch (err) {
       setError(mapAuthError(err))
     } finally {
-      onAuthFlowChange?.(false)
+      if (!keptAuthFlowOpen) {
+        onAuthFlowChange?.(false)
+      }
       setIsSubmitting(false)
     }
   }
@@ -487,7 +637,7 @@ export default function AuthPage({
     setError('')
     setNotice('')
 
-    const validationError = validateForm(accessType, mode, form, {
+    const validationError = validateForm(mode, form, {
       requireCredentials: false,
     })
     if (validationError) {
@@ -497,8 +647,18 @@ export default function AuthPage({
 
     setIsSubmitting(true)
     onAuthFlowChange?.(true)
+    let keptAuthFlowOpen = false
 
     try {
+      if (mode === 'register' && accessType === 'operator') {
+        const avail = await checkAvailability({
+          companyName: form.companyName,
+        })
+        if (!avail.ok) {
+          throw new Error(avail.error)
+        }
+      }
+
       const result = await loginWithGoogle()
 
       if (mode === 'register' && accessType === 'operator') {
@@ -506,74 +666,72 @@ export default function AuthPage({
           result.idToken,
           result.user,
           result.user.displayName || '',
+          { isNewUser: false },
+        )
+        keptAuthFlowOpen = true
+        return
+      }
+
+      if (mode === 'register' && accessType === 'pengguna') {
+        const joinRes = await joinCompany({
+          idToken: result.idToken,
+          companyName: form.companyName,
+          fullName: result.user.displayName || '',
+        })
+        if (!joinRes.ok) {
+          await logoutAccount().catch(() => {})
+          throw new Error(joinRes.error)
+        }
+        await logoutAccount().catch(() => {})
+        setMode('login')
+        setForm({
+          ...INITIAL_FORM,
+          companyName: normalizeCompanyName(form.companyName),
+          email: result.user.email || '',
+        })
+        setNotice(
+          'Pengajuan bergabung berhasil dikirim. Silakan masuk kembali untuk verifikasi OTP email.',
         )
         return
       }
 
-      const backend = await resolveBackendForSession({
-        idToken: result.idToken,
-      })
-      if (!backend.ok) {
-        await logoutAccount().catch(() => {})
-        throw new Error(backend.error)
-      }
-
-      const resolvedCompanyId =
-        backend.company?.id || backend.member?.company_id || ''
-      const resolvedMode =
-        backend.company?.operating_mode ||
-        backend.member?.operating_mode ||
-        getSavedCompanyMode(resolvedCompanyId) ||
-        'lean'
-      if (resolvedCompanyId && resolvedMode) {
-        saveCompanyMode(resolvedCompanyId, resolvedMode)
-      }
-
-      onAuthenticated?.({
-        user: result.user,
-        profile: backend.userProfile || result.profile,
-        idToken: result.idToken,
-        accessType,
-        companyId: resolvedCompanyId,
-        operatingMode: resolvedMode,
-        companyName:
-          backend.company?.name ||
-          (accessType === 'operator' ? form.companyName.trim() : ''),
-        companyCode: form.companyCode.trim(),
-        backendStatus: backend.backendStatus,
-        backendMessage: backend.backendMessage,
-        member: backend.member,
-      })
-      setForm(INITIAL_FORM)
+      await startLoginOtpChallenge(result)
+      keptAuthFlowOpen = true
     } catch (err) {
       setError(mapAuthError(err))
     } finally {
-      onAuthFlowChange?.(false)
+      if (!keptAuthFlowOpen) {
+        onAuthFlowChange?.(false)
+      }
       setIsSubmitting(false)
     }
   }
 
-  if (generatedCompany) {
-    if (onboardingStep === 'mode') {
-      return (
-        <OperatingModeOnboardingCard
-          companyName={generatedCompany.companyName}
-          companyId={generatedCompany.companyId}
-          initialCode={generatedCompany.initialCode}
-          idToken={generatedCompany.idToken}
-          onComplete={handleContinueAfterBootstrap}
-        />
-      )
-    }
-
+  if (otpChallenge) {
     return (
-      <GeneratedCodeCard
+      <OtpVerificationCard
+        accessType={otpChallenge.accessType}
+        emailMasked={otpChallenge.emailMasked}
+        expiresAt={otpChallenge.expiresAt}
+        initialCooldown={otpChallenge.resendAvailableIn}
+        isVerifying={isVerifyingOtp}
+        isResending={isResendingOtp}
+        error={otpError}
+        notice={otpNotice}
+        onVerify={handleVerifyOtp}
+        onResend={handleResendOtp}
+        onCancel={handleCancelOtp}
+      />
+    )
+  }
+
+  if (generatedCompany) {
+    return (
+      <OperatingModeOnboardingCard
         companyName={generatedCompany.companyName}
         companyId={generatedCompany.companyId}
-        initialCode={generatedCompany.initialCode}
-        codeExpiresAt={generatedCompany.codeExpiresAt}
-        email={generatedCompany.email}
-        onContinueToLogin={() => setOnboardingStep('mode')}
+        idToken={generatedCompany.idToken}
+        onComplete={handleContinueAfterBootstrap}
       />
     )
   }
@@ -582,28 +740,24 @@ export default function AuthPage({
     return (
       <ForgotPasswordCard
         accessType={accessType}
-        initialCompanyName={form.companyName}
-        initialCompanyCode={form.companyCode}
         initialEmail={form.email}
         passwordRules={PASSWORD_RULES}
         onBackToLogin={() => {
           setShowForgotPassword(false)
           setError('')
         }}
-        onResetSuccess={({ email, companyName, companyCode }) => {
+        onResetSuccess={({ email }) => {
           setShowForgotPassword(false)
           setMode('login')
           setError('')
           setForm((prev) => ({
             ...prev,
             email,
-            companyName: accessType === 'operator' ? companyName : prev.companyName,
-            companyCode,
             password: '',
             confirmPassword: '',
           }))
           setNotice(
-            'Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda.',
+            'Kata sandi berhasil diperbarui. Silakan masuk untuk menerima kode OTP email.',
           )
         }}
       />
@@ -625,9 +779,9 @@ export default function AuthPage({
   const submitLabel = isSubmitting
     ? 'Memproses...'
     : isLogin
-      ? `Masuk sebagai ${roleLabel}`
+      ? 'Masuk & Kirim OTP Email'
       : isOperator
-        ? 'Daftar & Buat Kode Perusahaan'
+        ? 'Daftar Perusahaan'
         : 'Daftar & Ajukan Bergabung'
 
   return (
@@ -653,6 +807,9 @@ export default function AuthPage({
         </div>
 
         <div className="brand-header brand-header-compact">
+          <span className="brand-mark" aria-hidden="true">
+            <img className="brand-logo" src="/aruna-logo.png" alt="" /> aruna
+          </span>
           <h1 id="auth-title" className="auth-title role-title">
             {isLogin
               ? `Masuk ${roleLabel}`
@@ -661,11 +818,11 @@ export default function AuthPage({
                 : 'Daftar Akun Pengguna'}
           </h1>
           <p className="auth-subtitle">
-            {isOperator
-              ? isLogin
-                ? 'Masukkan nama dan kode perusahaan Anda.'
-                : 'Daftarkan perusahaan baru untuk mulai menggunakan aruna.org.'
-              : 'Masukkan kode perusahaan aktif dari Operator/Admin.'}
+            {isLogin
+              ? 'Setelah login, kode OTP 5 digit akan dikirim otomatis ke email Anda melalui Resend.'
+              : isOperator
+                ? 'Daftarkan perusahaan baru. Setiap login berikutnya akan diverifikasi via OTP email.'
+                : 'Masukkan nama perusahaan tujuan untuk mengajukan bergabung.'}
           </p>
         </div>
 
@@ -705,10 +862,10 @@ export default function AuthPage({
         )}
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          {isOperator && (
+          {!isLogin && (
             <div className="field">
               <label className="field-label" htmlFor="companyName">
-                Nama Perusahaan
+                {isOperator ? 'Nama Perusahaan' : 'Nama Perusahaan Tujuan'}
               </label>
               <input
                 id="companyName"
@@ -722,47 +879,6 @@ export default function AuthPage({
                 disabled={isSubmitting}
                 required
               />
-            </div>
-          )}
-
-          {(!isOperator || isLogin) && (
-            <div className="field">
-              <label className="field-label" htmlFor="companyCode">
-                Kode Perusahaan
-              </label>
-              <div className="password-wrapper">
-                <input
-                  id="companyCode"
-                  name="companyCode"
-                  type={showCompanyCode ? 'text' : 'password'}
-                  className="field-input field-input-password field-mono"
-                  placeholder="Contoh: ARUNA-1A2B3C4D"
-                  autoComplete="off"
-                  value={form.companyCode}
-                  onChange={handleChange}
-                  disabled={isSubmitting}
-                  required
-                />
-                <button
-                  type="button"
-                  className="password-toggle"
-                  onClick={() => setShowCompanyCode((prev) => !prev)}
-                  aria-label={
-                    showCompanyCode
-                      ? 'Sembunyikan kode perusahaan'
-                      : 'Perlihatkan kode perusahaan'
-                  }
-                  aria-pressed={showCompanyCode}
-                  disabled={isSubmitting}
-                >
-                  <EyeIcon visible={showCompanyCode} />
-                </button>
-              </div>
-              <span className="field-hint">
-                {isOperator
-                  ? 'Gunakan kode perusahaan yang aktif.'
-                  : 'Masukkan kode perusahaan dari Operator/Admin.'}
-              </span>
             </div>
           )}
 

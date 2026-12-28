@@ -71,7 +71,8 @@ export default function RoleSelector({ onSelect, notice = '' }) {
       <section className="auth-card role-card" aria-labelledby="role-title">
         <div className="brand-header">
           <span className="brand-mark" aria-hidden="true">
-            aruna.org
+            <img className="brand-logo" src="/aruna-logo.png" alt="" />
+            aruna
           </span>
           <h1 id="role-title" className="auth-title role-title">
             Pilih Akses Masuk
@@ -99,8 +100,8 @@ export default function RoleSelector({ onSelect, notice = '' }) {
             <span className="role-content">
               <span className="role-label">Operator</span>
               <span className="role-desc">
-                Masukkan nama perusahaan dan kode perusahaan yang dibuat oleh
-                server, atau daftarkan perusahaan baru.
+                Masuk dengan verifikasi OTP email (Resend) atau daftarkan
+                perusahaan baru.
               </span>
             </span>
             <span className="role-arrow">
@@ -119,8 +120,8 @@ export default function RoleSelector({ onSelect, notice = '' }) {
             <span className="role-content">
               <span className="role-label">Pengguna</span>
               <span className="role-desc">
-                Masuk atau ajukan bergabung ke perusahaan cukup menggunakan kode
-                perusahaan aktif.
+                Masuk dengan verifikasi OTP email atau ajukan bergabung ke
+                perusahaan dengan nama perusahaan tujuan.
               </span>
             </span>
             <span className="role-arrow">

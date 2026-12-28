@@ -1,5 +1,5 @@
 import { displayLabel } from '../../utils/displayLabel'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createDocument,
   createFixedAsset,
@@ -21,13 +21,142 @@ import { formatDateID, formatMinorUnit, parseDecimalToMinor } from '../../utils/
 import {
   getAccessibleSubledgerTabs,
   getAllowedDocTypes,
+  getEffectiveRole,
 } from '../../utils/rbac'
 import { isValidUuid, pickMatchingOpenPeriod } from '../../utils/uuid'
 import QuickMasterModal from '../common/QuickMasterModal'
 import SearchableSelect from '../common/SearchableSelect'
 
+const DRAFT_PREFIX = 'aruna_subledger_draft:'
+
+function getDraftKey(companyId, tabId) {
+  return `${DRAFT_PREFIX}${companyId || 'default'}:${tabId}`
+}
+
+function readDraft(key, fallback) {
+  try {
+    const raw = window.sessionStorage.getItem(key)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    return { ...fallback, ...parsed }
+  } catch {
+    return null
+  }
+}
+
+function writeDraft(key, data) {
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(data))
+  } catch {
+    // Abaikan error jika sessionStorage penuh atau diblokir.
+  }
+}
+
+function removeDraft(key) {
+  try {
+    window.sessionStorage.removeItem(key)
+  } catch {
+    // Abaikan error jika sessionStorage diblokir.
+  }
+}
+
+function getDefaultPartyForm() {
+  return {
+    party_type: 'customer',
+    code: '',
+    name: '',
+    email: '',
+    tax_id: '',
+  }
+}
+
+function getDefaultDocForm(allowedDocTypes = []) {
+  const today = new Date().toISOString().slice(0, 10)
+  return {
+    period_id: '',
+    party_id: '',
+    doc_type: allowedDocTypes[0]?.value || 'sales_invoice',
+    doc_number: '',
+    issue_date: today,
+    due_date: today,
+    currency: 'IDR',
+    tax_amount: '0.00',
+    account_id: '',
+    description: '',
+    unit_price: '',
+  }
+}
+
+function getDefaultPayForm() {
+  return {
+    party_id: '',
+    direction: 'inbound',
+    payment_number: '',
+    payment_date: new Date().toISOString().slice(0, 10),
+    method: 'bank_transfer',
+    amount: '',
+    currency: 'IDR',
+    reference: '',
+  }
+}
+
+function getDefaultAssetForm() {
+  return {
+    asset_account_id: '',
+    expense_account_id: '',
+    accum_depr_account_id: '',
+    asset_code: '',
+    name: '',
+    acquisition_date: new Date().toISOString().slice(0, 10),
+    acquisition_cost: '',
+    salvage_value: '0.00',
+    useful_life_months: '24',
+  }
+}
+
+function hasDraftData(tabId, form) {
+  if (!form || typeof form !== 'object') return false
+  if (tabId === 'parties') {
+    return Boolean(
+      form.code?.trim() || form.name?.trim() || form.email?.trim() || form.tax_id?.trim(),
+    )
+  }
+  if (tabId === 'documents') {
+    const tax = String(form.tax_amount ?? '').trim()
+    return Boolean(
+      form.doc_number?.trim() ||
+        form.description?.trim() ||
+        form.unit_price?.trim() ||
+        (tax && tax !== '0.00' && tax !== '0'),
+    )
+  }
+  if (tabId === 'payments') {
+    return Boolean(
+      form.payment_number?.trim() || form.amount?.trim() || form.reference?.trim(),
+    )
+  }
+  if (tabId === 'assets') {
+    const salv = String(form.salvage_value ?? '').trim()
+    return Boolean(
+      form.asset_code?.trim() ||
+        form.name?.trim() ||
+        form.acquisition_cost?.trim() ||
+        (salv && salv !== '0.00' && salv !== '0'),
+    )
+  }
+  return false
+}
+
 export default function SubledgerTab({ idToken, session }) {
-  const isAdmin = session?.role === 'admin'
+  const isAdmin = getEffectiveRole(session) === 'admin'
+  const companyId = session?.companyId || session?.member?.company_id || ''
+  const hasToken = Boolean(idToken)
+  const idTokenRef = useRef(idToken)
+  useEffect(() => {
+    idTokenRef.current = idToken
+  }, [idToken])
+  const [busyKey, setBusyKey] = useState('')
   const allowedTabs = useMemo(() => getAccessibleSubledgerTabs(session), [session])
   const allowedDocTypes = useMemo(() => getAllowedDocTypes(session), [session])
   const defaultSubtab = allowedTabs[0]?.id || 'parties'
@@ -37,10 +166,18 @@ export default function SubledgerTab({ idToken, session }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [showForm, setShowForm] = useState(false)
+  const [showForm, setShowForm] = useState(() =>
+    Boolean(readDraft(getDraftKey(companyId, defaultSubtab), {})),
+  )
   const [fieldErrors, setFieldErrors] = useState({})
   const [quickModal, setQuickModal] = useState('')
-  const [periodManualOverride, setPeriodManualOverride] = useState(false)
+  const [periodManualOverride, setPeriodManualOverride] = useState(() => {
+    const savedDoc = readDraft(getDraftKey(companyId, 'documents'), {})
+    return Boolean(savedDoc?.period_id)
+  })
+  const [draftRestored, setDraftRestored] = useState(() =>
+    Boolean(readDraft(getDraftKey(companyId, defaultSubtab), {})),
+  )
 
   const {
     periods,
@@ -59,47 +196,67 @@ export default function SubledgerTab({ idToken, session }) {
   const activeSubtab = activeTabMeta?.id ?? defaultSubtab
   const canWrite = Boolean(activeTabMeta?.canWrite)
 
-  const [partyForm, setPartyForm] = useState({
-    party_type: 'customer',
-    code: '',
-    name: '',
-    email: '',
-    tax_id: '',
+  const [partyForm, setPartyForm] = useState(() => {
+    const fallback = getDefaultPartyForm()
+    return readDraft(getDraftKey(companyId, 'parties'), fallback) || fallback
   })
-  const [docForm, setDocForm] = useState(() => ({
-    period_id: '',
-    party_id: '',
-    doc_type: allowedDocTypes[0]?.value || 'sales_invoice',
-    doc_number: '',
-    issue_date: new Date().toISOString().slice(0, 10),
-    due_date: new Date().toISOString().slice(0, 10),
-    currency: 'IDR',
-    tax_amount: '0.00',
-    account_id: '',
-    description: '',
-    unit_price: '',
-  }))
-  const [payForm, setPayForm] = useState(() => ({
-    party_id: '',
-    direction: 'inbound',
-    payment_number: '',
-    payment_date: new Date().toISOString().slice(0, 10),
-    method: 'bank_transfer',
-    amount: '',
-    currency: 'IDR',
-    reference: '',
-  }))
-  const [assetForm, setAssetForm] = useState(() => ({
-    asset_account_id: '',
-    expense_account_id: '',
-    accum_depr_account_id: '',
-    asset_code: '',
-    name: '',
-    acquisition_date: new Date().toISOString().slice(0, 10),
-    acquisition_cost: '',
-    salvage_value: '0.00',
-    useful_life_months: '24',
-  }))
+  const [docForm, setDocForm] = useState(() => {
+    const fallback = getDefaultDocForm(allowedDocTypes)
+    return readDraft(getDraftKey(companyId, 'documents'), fallback) || fallback
+  })
+  const [payForm, setPayForm] = useState(() => {
+    const fallback = getDefaultPayForm()
+    return readDraft(getDraftKey(companyId, 'payments'), fallback) || fallback
+  })
+  const [assetForm, setAssetForm] = useState(() => {
+    const fallback = getDefaultAssetForm()
+    return readDraft(getDraftKey(companyId, 'assets'), fallback) || fallback
+  })
+
+  // Simpan draft otomatis ke sessionStorage per companyId + tab (hanya bila ada input user)
+  useEffect(() => {
+    const key = getDraftKey(companyId, 'parties')
+    if (hasDraftData('parties', partyForm)) writeDraft(key, partyForm)
+    else removeDraft(key)
+  }, [companyId, partyForm])
+
+  useEffect(() => {
+    const key = getDraftKey(companyId, 'documents')
+    if (hasDraftData('documents', docForm)) writeDraft(key, docForm)
+    else removeDraft(key)
+  }, [companyId, docForm])
+
+  useEffect(() => {
+    const key = getDraftKey(companyId, 'payments')
+    if (hasDraftData('payments', payForm)) writeDraft(key, payForm)
+    else removeDraft(key)
+  }, [companyId, payForm])
+
+  useEffect(() => {
+    const key = getDraftKey(companyId, 'assets')
+    if (hasDraftData('assets', assetForm)) writeDraft(key, assetForm)
+    else removeDraft(key)
+  }, [companyId, assetForm])
+
+  const activeHasDraft = useMemo(() => {
+    if (activeSubtab === 'parties') return hasDraftData('parties', partyForm)
+    if (activeSubtab === 'documents') return hasDraftData('documents', docForm)
+    if (activeSubtab === 'payments') return hasDraftData('payments', payForm)
+    if (activeSubtab === 'assets') return hasDraftData('assets', assetForm)
+    return false
+  }, [activeSubtab, partyForm, docForm, payForm, assetForm])
+
+  function handleClearActiveDraft() {
+    removeDraft(getDraftKey(companyId, activeSubtab))
+    if (activeSubtab === 'parties') setPartyForm(getDefaultPartyForm())
+    else if (activeSubtab === 'documents') {
+      setDocForm(getDefaultDocForm(allowedDocTypes))
+      setPeriodManualOverride(false)
+    } else if (activeSubtab === 'payments') setPayForm(getDefaultPayForm())
+    else if (activeSubtab === 'assets') setAssetForm(getDefaultAssetForm())
+    setDraftRestored(false)
+    setFieldErrors({})
+  }
 
   const periodOptions = useMemo(() => formatPeriodOptions(periods), [periods])
   const docAccountOptions = useMemo(
@@ -142,18 +299,23 @@ export default function SubledgerTab({ idToken, session }) {
     if (periodManualOverride || periods.length === 0) return
     const matchedId = pickMatchingOpenPeriod(periods, docForm.issue_date)
     if (matchedId && matchedId !== docForm.period_id) {
-      setDocForm((prev) => ({ ...prev, period_id: matchedId }))
+      const timer = window.setTimeout(() => {
+        setDocForm((prev) => ({ ...prev, period_id: matchedId }))
+      }, 0)
+      return () => window.clearTimeout(timer)
     }
   }, [periods, docForm.issue_date, docForm.period_id, periodManualOverride])
 
   const loadSubtab = useCallback(async () => {
+    const token = idTokenRef.current
+    if (!hasToken || !token) return
     setLoading(true)
     setError('')
     let res
-    if (activeSubtab === 'documents') res = await listDocuments({ idToken })
-    else if (activeSubtab === 'payments') res = await listPayments(idToken)
-    else if (activeSubtab === 'parties') res = await listParties({ idToken })
-    else res = await listFixedAssets(idToken)
+    if (activeSubtab === 'documents') res = await listDocuments({ idToken: token })
+    else if (activeSubtab === 'payments') res = await listPayments(token)
+    else if (activeSubtab === 'parties') res = await listParties({ idToken: token })
+    else res = await listFixedAssets(token)
 
     setLoading(false)
     if (!res.ok) {
@@ -162,7 +324,7 @@ export default function SubledgerTab({ idToken, session }) {
       return
     }
     setRows(Array.isArray(res.data) ? res.data : [])
-  }, [idToken, activeSubtab])
+  }, [hasToken, activeSubtab])
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -173,7 +335,9 @@ export default function SubledgerTab({ idToken, session }) {
 
   function switchSubtab(next) {
     setSubtab(next)
-    setShowForm(false)
+    const saved = readDraft(getDraftKey(companyId, next), {})
+    setShowForm(Boolean(saved))
+    setDraftRestored(Boolean(saved))
     setError('')
     setNotice('')
     setFieldErrors({})
@@ -181,12 +345,17 @@ export default function SubledgerTab({ idToken, session }) {
 
   async function handleCreateParty(e) {
     e.preventDefault()
+    if (busyKey) return
     setError('')
     setNotice('')
-    const res = await createParty({ idToken, payload: partyForm })
+    setBusyKey('party')
+    const res = await createParty({ idToken: idTokenRef.current, payload: partyForm })
+    setBusyKey('')
     if (!res.ok) return setError(res.error)
+    removeDraft(getDraftKey(companyId, 'parties'))
+    setDraftRestored(false)
     setNotice(`Pihak ${partyForm.name} berhasil ditambahkan.`)
-    setPartyForm({ party_type: 'customer', code: '', name: '', email: '', tax_id: '' })
+    setPartyForm(getDefaultPartyForm())
     setShowForm(false)
     await Promise.all([loadSubtab(), reloadLookups()])
   }
@@ -222,8 +391,10 @@ export default function SubledgerTab({ idToken, session }) {
     if (!effectiveDocType) {
       return setError('Anda tidak memiliki scope untuk membuat dokumen ini.')
     }
+    if (busyKey) return
+    setBusyKey('document')
     const res = await createDocument({
-      idToken,
+      idToken: idTokenRef.current,
       payload: {
         period_id: docForm.period_id.trim(),
         party_id: docForm.party_id.trim(),
@@ -244,16 +415,24 @@ export default function SubledgerTab({ idToken, session }) {
         ],
       },
     })
+    setBusyKey('')
     if (!res.ok) return setError(res.error)
+    removeDraft(getDraftKey(companyId, 'documents'))
+    setDraftRestored(false)
     setNotice(`Dokumen ${docForm.doc_number} berhasil dibuat.`)
+    setDocForm(getDefaultDocForm(allowedDocTypes))
+    setPeriodManualOverride(false)
     setShowForm(false)
     await loadSubtab()
   }
 
   async function handleIssueDocument(documentId) {
+    if (busyKey) return
     setError('')
     setNotice('')
-    const res = await updateDocumentStatus({ idToken, documentId, status: 'issued' })
+    setBusyKey(`issue-${documentId}`)
+    const res = await updateDocumentStatus({ idToken: idTokenRef.current, documentId, status: 'issued' })
+    setBusyKey('')
     if (!res.ok) return setError(res.error)
     setNotice('Status dokumen diubah menjadi issued.')
     await loadSubtab()
@@ -261,6 +440,7 @@ export default function SubledgerTab({ idToken, session }) {
 
   async function handleCreatePayment(e) {
     e.preventDefault()
+    if (busyKey) return
     setError('')
     setNotice('')
     if (!isValidUuid(payForm.party_id)) {
@@ -272,8 +452,9 @@ export default function SubledgerTab({ idToken, session }) {
     if (amountMinor === null || amountMinor <= 0) {
       return setError('Nominal pembayaran harus berupa angka desimal valid > 0.')
     }
+    setBusyKey('payment')
     const res = await createPayment({
-      idToken,
+      idToken: idTokenRef.current,
       payload: {
         party_id: payForm.party_id.trim(),
         direction: payForm.direction,
@@ -285,14 +466,19 @@ export default function SubledgerTab({ idToken, session }) {
         reference: payForm.reference.trim(),
       },
     })
+    setBusyKey('')
     if (!res.ok) return setError(res.error)
+    removeDraft(getDraftKey(companyId, 'payments'))
+    setDraftRestored(false)
     setNotice(`Pembayaran ${payForm.payment_number} berhasil dicatat.`)
+    setPayForm(getDefaultPayForm())
     setShowForm(false)
     await loadSubtab()
   }
 
   async function handleCreateAsset(e) {
     e.preventDefault()
+    if (busyKey) return
     setError('')
     setNotice('')
     const nextErrors = {}
@@ -315,8 +501,9 @@ export default function SubledgerTab({ idToken, session }) {
     if (costMinor === null || salvageMinor === null || costMinor <= 0) {
       return setError('Biaya perolehan & nilai sisa harus angka desimal valid.')
     }
+    setBusyKey('asset')
     const res = await createFixedAsset({
-      idToken,
+      idToken: idTokenRef.current,
       payload: {
         asset_account_id: assetForm.asset_account_id.trim(),
         expense_account_id: assetForm.expense_account_id.trim(),
@@ -329,8 +516,12 @@ export default function SubledgerTab({ idToken, session }) {
         useful_life_months: Number(assetForm.useful_life_months) || 24,
       },
     })
+    setBusyKey('')
     if (!res.ok) return setError(res.error)
+    removeDraft(getDraftKey(companyId, 'assets'))
+    setDraftRestored(false)
     setNotice(`Aset tetap ${assetForm.asset_code} berhasil ditambahkan.`)
+    setAssetForm(getDefaultAssetForm())
     setShowForm(false)
     await loadSubtab()
   }
@@ -391,6 +582,35 @@ export default function SubledgerTab({ idToken, session }) {
         </div>
       )}
 
+      {showForm && canWrite && activeHasDraft && (
+        <div
+          className="alert alert-info"
+          role="status"
+          style={{
+            marginBottom: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <span>
+            {draftRestored
+              ? 'Draft sementara dipulihkan dari sesi sebelumnya agar input Anda tidak hilang.'
+              : 'Draft form otomatis tersimpan sementara sampai Anda berhasil menyimpan.'}
+          </span>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={handleClearActiveDraft}
+            disabled={Boolean(busyKey)}
+          >
+            Hapus Draft
+          </button>
+        </div>
+      )}
+
       {showForm && canWrite && activeSubtab === 'parties' && (
         <form className="dash-form" onSubmit={handleCreateParty}>
           <div className="dash-form-row-3">
@@ -434,8 +654,8 @@ export default function SubledgerTab({ idToken, session }) {
             />
           </div>
           <div>
-            <button type="submit" className="btn btn-primary">
-              Simpan Pihak
+            <button type="submit" className="btn btn-primary" disabled={busyKey === 'party'}>
+              {busyKey === 'party' ? 'Menyimpan...' : 'Simpan Pihak'}
             </button>
           </div>
         </form>
@@ -568,8 +788,8 @@ export default function SubledgerTab({ idToken, session }) {
             </div>
           </div>
           <div>
-            <button type="submit" className="btn btn-primary">
-              Simpan Dokumen
+            <button type="submit" className="btn btn-primary" disabled={busyKey === 'document'}>
+              {busyKey === 'document' ? 'Menyimpan...' : 'Simpan Dokumen'}
             </button>
           </div>
         </form>
@@ -644,8 +864,8 @@ export default function SubledgerTab({ idToken, session }) {
             />
           </div>
           <div>
-            <button type="submit" className="btn btn-primary">
-              Simpan Pembayaran
+            <button type="submit" className="btn btn-primary" disabled={busyKey === 'payment'}>
+              {busyKey === 'payment' ? 'Menyimpan...' : 'Simpan Pembayaran'}
             </button>
           </div>
         </form>
@@ -755,8 +975,8 @@ export default function SubledgerTab({ idToken, session }) {
             />
           </div>
           <div>
-            <button type="submit" className="btn btn-primary">
-              Simpan Aset Tetap
+            <button type="submit" className="btn btn-primary" disabled={busyKey === 'asset'}>
+              {busyKey === 'asset' ? 'Menyimpan...' : 'Simpan Aset Tetap'}
             </button>
           </div>
         </form>
@@ -800,9 +1020,10 @@ export default function SubledgerTab({ idToken, session }) {
                           <button
                             type="button"
                             className="btn btn-outline btn-sm"
+                            disabled={busyKey === `issue-${d.id}`}
                             onClick={() => handleIssueDocument(d.id)}
                           >
-                            Terbitkan
+                            {busyKey === `issue-${d.id}` ? 'Memproses...' : 'Terbitkan'}
                           </button>
                         )}
                       </td>

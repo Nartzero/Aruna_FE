@@ -17,7 +17,7 @@ import {
   formatMinorUnit,
   parseDecimalToMinor,
 } from '../../utils/money'
-import { getJournalPermissions } from '../../utils/rbac'
+import { getEffectiveRole, getJournalPermissions } from '../../utils/rbac'
 import { isValidUuid, pickMatchingOpenPeriod } from '../../utils/uuid'
 import QuickMasterModal from '../common/QuickMasterModal'
 import SearchableSelect from '../common/SearchableSelect'
@@ -33,7 +33,7 @@ const STATUS_BADGE = {
 const EMPTY_LINE = { account_id: '', description: '', debit: '', credit: '' }
 
 export default function JournalsTab({ idToken, session }) {
-  const isAdmin = session?.role === 'admin'
+  const isAdmin = getEffectiveRole(session) === 'admin'
   const perms = getJournalPermissions(session)
   const [journals, setJournals] = useState([])
   const [loading, setLoading] = useState(false)
@@ -92,7 +92,10 @@ export default function JournalsTab({ idToken, session }) {
     if (periodManualOverride || periods.length === 0) return
     const matchedId = pickMatchingOpenPeriod(periods, header.entry_date)
     if (matchedId && matchedId !== header.period_id) {
-      setHeader((prev) => ({ ...prev, period_id: matchedId }))
+      const timer = window.setTimeout(() => {
+        setHeader((prev) => ({ ...prev, period_id: matchedId }))
+      }, 0)
+      return () => window.clearTimeout(timer)
     }
   }, [periods, header.entry_date, header.period_id, periodManualOverride])
 

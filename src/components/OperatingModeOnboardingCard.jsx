@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { switchOperatingMode } from '../services/apiService'
+import { copyText } from '../utils/clipboard'
 import { saveCompanyMode } from '../utils/rbac'
 
 const MODE_OPTIONS = [
@@ -44,7 +45,6 @@ const MODE_OPTIONS = [
 export default function OperatingModeOnboardingCard({
   companyName,
   companyId,
-  initialCode,
   idToken,
   onComplete,
 }) {
@@ -55,20 +55,23 @@ export default function OperatingModeOnboardingCard({
 
   async function handleCopy(field, value) {
     if (!value) return
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopiedField(field)
+    const ok = await copyText(value)
+    setCopiedField(ok ? field : '')
+    if (ok) {
       window.setTimeout(() => setCopiedField(''), 2000)
-    } catch {
-      setCopiedField('')
     }
   }
 
   async function handleSaveMode() {
     setError('')
     if (selectedMode === 'lean') {
-      saveCompanyMode(companyId, 'lean')
-      onComplete?.('lean')
+      setIsSaving(true)
+      try {
+        saveCompanyMode(companyId, 'lean')
+        await onComplete?.('lean')
+      } finally {
+        setIsSaving(false)
+      }
       return
     }
     if (!idToken || !companyId || companyId === '-') {
@@ -76,29 +79,37 @@ export default function OperatingModeOnboardingCard({
       return
     }
     setIsSaving(true)
-    const res = await switchOperatingMode({
-      idToken,
-      companyId,
-      operatingMode: selectedMode,
-      reason: 'Pemilihan jenis perusahaan saat onboarding owner',
-    })
-    setIsSaving(false)
-    if (!res.ok) {
-      setError(
-        res.error ||
-          'Gagal menyimpan jenis perusahaan. Anda dapat melewati langkah ini dan mengaturnya nanti di Pengaturan.',
-      )
-      return
+    try {
+      const res = await switchOperatingMode({
+        idToken,
+        companyId,
+        operatingMode: selectedMode,
+        reason: 'Pemilihan jenis perusahaan saat onboarding owner',
+      })
+      if (!res.ok) {
+        setError(
+          res.error ||
+            'Gagal menyimpan jenis perusahaan. Anda dapat melewati langkah ini dan mengaturnya nanti di Pengaturan.',
+        )
+        return
+      }
+      const finalMode = res.data?.operating_mode || selectedMode
+      saveCompanyMode(companyId, finalMode)
+      await onComplete?.(finalMode)
+    } finally {
+      setIsSaving(false)
     }
-    const finalMode = res.data?.operating_mode || selectedMode
-    saveCompanyMode(companyId, finalMode)
-    onComplete?.(finalMode)
   }
 
-  function handleSkip() {
+  async function handleSkip() {
     setError('')
-    saveCompanyMode(companyId, 'lean')
-    onComplete?.('lean')
+    setIsSaving(true)
+    try {
+      saveCompanyMode(companyId, 'lean')
+      await onComplete?.('lean')
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   const selectedLabel =
@@ -113,7 +124,8 @@ export default function OperatingModeOnboardingCard({
       >
         <div className="brand-header">
           <span className="brand-mark" aria-hidden="true">
-            aruna.org
+            <img className="brand-logo" src="/aruna-logo.png" alt="" />
+            aruna
           </span>
           <h1 id="onboarding-mode-title" className="auth-title role-title">
             Pilih Jenis Perusahaan
@@ -125,7 +137,7 @@ export default function OperatingModeOnboardingCard({
           </p>
         </div>
 
-        {/* Kode perusahaan tetap terlihat dan dapat disalin sesuai A.1.0.0.0.md */}
+        {/* ID perusahaan dapat disalin untuk referensi admin */}
         <div className="session-info" style={{ marginBottom: 16 }}>
           <div className="session-row">
             <span className="session-label">ID Perusahaan</span>
@@ -141,17 +153,8 @@ export default function OperatingModeOnboardingCard({
             </span>
           </div>
           <div className="session-row">
-            <span className="session-label">Kode Perusahaan</span>
-            <span className="session-value code-inline-row">
-              <code className="mono-chip">{initialCode}</code>
-              <button
-                type="button"
-                className="copy-mini-button copy-mini-primary"
-                onClick={() => handleCopy('initialCode', initialCode)}
-              >
-                {copiedField === 'initialCode' ? 'Disalin' : 'Salin'}
-              </button>
-            </span>
+            <span className="session-label">Keamanan Login</span>
+            <span className="session-value">Verifikasi Email OTP (Resend)</span>
           </div>
         </div>
 

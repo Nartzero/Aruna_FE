@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   checkBackendHealth,
-  checkDbHealth,
   getAITraceRules,
-  getAIStatus,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -20,19 +18,18 @@ import {
   getVisibleNavGroups,
   saveCompanyMode,
 } from '../../utils/rbac'
-import AISettingsPanel from './AISettingsPanel'
-import AuditAITab from './AuditAITab'
-import CashflowForecastTab from './CashflowForecastTab'
-import EnterpriseTab from './EnterpriseTab'
-import JournalsTab from './JournalsTab'
-import MasterAccountsPeriodsTab from './MasterAccountsPeriodsTab'
-import MembersCodesTab from './MembersCodesTab'
+const AISettingsPanel = lazy(() => import('./AISettingsPanel'))
+const AuditAITab = lazy(() => import('./AuditAITab'))
+const CashflowForecastTab = lazy(() => import('./CashflowForecastTab'))
+const EnterpriseTab = lazy(() => import('./EnterpriseTab'))
+const JournalsTab = lazy(() => import('./JournalsTab'))
+const MasterAccountsPeriodsTab = lazy(() => import('./MasterAccountsPeriodsTab'))
+const MembersCodesTab = lazy(() => import('./MembersCodesTab'))
 import FinanceOverview from './FinanceOverview'
 import NavIcon, { ArunaMark } from './NavIcon'
-import ProfileTab from './ProfileTab'
-import SubledgerTab from './SubledgerTab'
-import TasksTab from './TasksTab'
-import './dashboard.css'
+const ProfileTab = lazy(() => import('./ProfileTab'))
+const SubledgerTab = lazy(() => import('./SubledgerTab'))
+const TasksTab = lazy(() => import('./TasksTab'))
 
 export default function DashboardLayout({
   session,
@@ -40,8 +37,8 @@ export default function DashboardLayout({
   onLogout,
   onSessionUpdate,
 }) {
-  const [activeNavId, setActiveNavId] = useState('overview')
-  const [financeView, setFinanceView] = useState('overview')
+  const [activeNavId, setActiveNavId] = useState('finance')
+  const [financeView, setFinanceView] = useState('insight')
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const menuButtonRef = useRef(null)
   const closeButtonRef = useRef(null)
@@ -60,13 +57,39 @@ export default function DashboardLayout({
     }
   }, [sidebarOpen])
   const [health, setHealth] = useState(null)
-  const [, setDbHealth] = useState(null)
-  const [, setAiStatus] = useState(null)
   const [loadingStatus, setLoadingStatus] = useState(false)
   const [copiedToken, setCopiedToken] = useState(false)
   const [notifications, setNotifications] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [notifOpen, setNotifOpen] = useState(false)
+  const notifRef = useRef(null)
+  const notifButtonRef = useRef(null)
+
+  useEffect(() => {
+    if (!notifOpen) return undefined
+    function closeOutside(event) {
+      if (!notifRef.current?.contains(event.target)) setNotifOpen(false)
+    }
+    function handleEscape(event) {
+      if (event.key === 'Escape') {
+        setNotifOpen(false)
+        notifButtonRef.current?.focus()
+      }
+    }
+    function closeForLayer() {
+      setNotifOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOutside, true)
+    document.addEventListener('focusin', closeOutside)
+    document.addEventListener('keydown', handleEscape)
+    window.addEventListener('aruna:layer-open', closeForLayer)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside, true)
+      document.removeEventListener('focusin', closeOutside)
+      document.removeEventListener('keydown', handleEscape)
+      window.removeEventListener('aruna:layer-open', closeForLayer)
+    }
+  }, [notifOpen])
   const [operatingMode, setOperatingMode] = useState(() =>
     getOperatingMode(session),
   )
@@ -94,14 +117,8 @@ export default function DashboardLayout({
 
   const refreshStatus = useCallback(async () => {
     setLoadingStatus(true)
-    const [h, db, ai] = await Promise.all([
-      checkBackendHealth(),
-      checkDbHealth(),
-      getAIStatus(),
-    ])
+    const h = await checkBackendHealth()
     setHealth(h)
-    setDbHealth(db)
-    setAiStatus(ai)
     setLoadingStatus(false)
   }, [])
 
@@ -111,12 +128,25 @@ export default function DashboardLayout({
       void loadNotifications()
       void loadOperatingMode()
     }, 0)
-    const timer = window.setInterval(() => {
-      void loadNotifications()
-    }, 20000)
+    let timer
+    function scheduleNotifications() {
+      window.clearTimeout(timer)
+      if (document.visibilityState !== 'visible') return
+      timer = window.setTimeout(() => {
+        void loadNotifications()
+        scheduleNotifications()
+      }, 60000 + Math.random() * 15000)
+    }
+    function handleVisibility() {
+      if (document.visibilityState === 'visible') void loadNotifications()
+      scheduleNotifications()
+    }
+    scheduleNotifications()
+    document.addEventListener('visibilitychange', handleVisibility)
     return () => {
       window.clearTimeout(id)
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', handleVisibility)
     }
   }, [refreshStatus, loadNotifications, loadOperatingMode])
 
@@ -127,12 +157,33 @@ export default function DashboardLayout({
   const roleLabel = getRoleDisplayLabel(session)
   const rolePillClass = getRolePillClass(session)
 
+  const FINANCE_VIEW_META = {
+    insight: {
+      tab: 'finance',
+      title: 'Business Insight',
+      sub: 'Analisis kinerja dan wawasan bisnis perusahaan.',
+    },
+    products: {
+      tab: 'finance',
+      title: 'Produk Keuangan',
+      sub: 'Modul sesuai paket dan akses akun.',
+    },
+    reports: {
+      tab: 'finance',
+      title: 'Laporan Keuangan',
+      sub: 'Laporan posisi keuangan, laba rugi, dan arus kas.',
+    },
+  }
+
   const navGroups = getVisibleNavGroups(session, operatingMode)
-  const safeActiveNavId = canAccessNavItem(session, activeNavId, operatingMode)
-    ? activeNavId
-    : 'overview'
+  const safeActiveNavId =
+    activeNavId === 'finance' || canAccessNavItem(session, activeNavId, operatingMode)
+      ? activeNavId
+      : 'finance'
   const activeNavItem =
-    NAV_ITEMS.find((item) => item.id === safeActiveNavId) ?? NAV_ITEMS[0]
+    safeActiveNavId === 'finance'
+      ? FINANCE_VIEW_META[financeView] || FINANCE_VIEW_META.insight
+      : NAV_ITEMS.find((item) => item.id === safeActiveNavId) ?? FINANCE_VIEW_META.insight
   const activeTab = activeNavItem.tab
 
   function getNavBadge(itemId) {
@@ -149,6 +200,12 @@ export default function DashboardLayout({
 
   function handleNavigate(targetId) {
     // Support navigating by either nav item id or legacy tab id
+    if (targetId === 'overview' || targetId === 'finance') {
+      setActiveNavId('finance')
+      setFinanceView('insight')
+      setSidebarOpen(false)
+      return
+    }
     const resolvedId =
       targetId === 'enterprise'
         ? isExecutive
@@ -157,7 +214,6 @@ export default function DashboardLayout({
         : targetId
     if (!canAccessNavItem(session, resolvedId, operatingMode)) return
     setActiveNavId(resolvedId)
-    if (resolvedId === 'overview') setFinanceView('overview')
     setSidebarOpen(false)
   }
 
@@ -219,7 +275,7 @@ export default function DashboardLayout({
           <div className="dash-brand-left">
             <span className="dash-logo" aria-hidden="true"><ArunaMark /></span>
             <div>
-              <div className="dash-brand-title">aruna.org</div>
+              <div className="dash-brand-title">aruna</div>
               <div className="dash-brand-sub">
                 {session.companyName ||
                   (isAdmin
@@ -239,7 +295,7 @@ export default function DashboardLayout({
             onClick={() => setSidebarOpen(false)}
             aria-label="Tutup menu"
           >
-            ✕
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
           </button>
         </div>
 
@@ -248,10 +304,11 @@ export default function DashboardLayout({
             <div className="dash-nav-group-label">Dashboard</div>
             {[['insight', 'Business Insight'], ['products', 'Produk Keuangan'], ['reports', 'Laporan']].map(([id, label]) => (
               <button key={id} type="button"
-                className={`dash-nav-item ${safeActiveNavId === 'overview' && financeView === id ? 'active' : ''}`}
+                className={`dash-nav-item ${safeActiveNavId === 'finance' && financeView === id ? 'active' : ''}`}
                 onClick={() => {
-                  handleNavigate('overview')
+                  setActiveNavId('finance')
                   setFinanceView(id)
+                  setSidebarOpen(false)
                 }}
               ><NavIcon name={id} />{label}</button>
             ))}
@@ -325,7 +382,10 @@ export default function DashboardLayout({
               ref={menuButtonRef}
               aria-expanded={sidebarOpen}
               aria-controls="dashboard-navigation"
-              onClick={() => setSidebarOpen(true)}
+              onClick={() => {
+                setNotifOpen(false)
+                setSidebarOpen(true)
+              }}
               aria-label="Buka menu navigasi"
             ><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
             <div>
@@ -334,10 +394,13 @@ export default function DashboardLayout({
             </div>
           </div>
           <div className="dash-topbar-right">
-            <div className="notif-wrap">
+            <div className="notif-wrap" ref={notifRef}>
               <button
                 type="button"
                 className="notif-btn"
+                ref={notifButtonRef}
+                aria-expanded={notifOpen}
+                aria-controls="notification-panel"
                 onClick={() => setNotifOpen((p) => !p)}
                 aria-label="Notifikasi"
               >
@@ -347,7 +410,7 @@ export default function DashboardLayout({
                 )}
               </button>
               {notifOpen && (
-                <div className="notif-dropdown" role="region" aria-label="Daftar Notifikasi">
+                <div id="notification-panel" className="notif-dropdown" role="region" aria-label="Daftar Notifikasi">
                   <div className="notif-head">
                     <strong>Notifikasi</strong>
                     {unreadCount > 0 && (
@@ -383,6 +446,7 @@ export default function DashboardLayout({
                 </div>
               )}
             </div>
+            <div className="dash-status-group">
             <span className={`mode-pill mode-pill-${operatingMode}`}>
               {operatingMode.toUpperCase()}
             </span>
@@ -391,11 +455,13 @@ export default function DashboardLayout({
               <span className="conn-dot" aria-hidden="true" />
               {connLabel}
             </span>
+            </div>
           </div>
         </header>
 
         <main className="dash-content">
-          {activeTab === 'overview' && (
+          <Suspense fallback={<div className="empty-state" role="status">Memuat halaman...</div>}>
+          {activeTab === 'finance' && (
             <FinanceOverview session={session} operatingMode={operatingMode} onNavigate={handleNavigate} initialView={financeView} key={financeView} />
           )}
           {activeTab === 'journals' && (
@@ -443,11 +509,15 @@ export default function DashboardLayout({
             <AISettingsPanel
               idToken={session.idToken}
               operatingMode={operatingMode}
+              health={health}
+              loadingStatus={loadingStatus}
+              onRefreshStatus={refreshStatus}
             />
           )}
           {activeTab === 'profile' && (
             <ProfileTab session={session} onSessionUpdate={onSessionUpdate} />
           )}
+          </Suspense>
         </main>
       </div>
     </div>
