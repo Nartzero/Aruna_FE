@@ -1,6 +1,7 @@
 import { displayLabel } from '../utils/displayLabel'
 import { useState } from 'react'
 import { API_BASE_URL } from '../services/apiService'
+import { copyText } from '../utils/clipboard'
 
 const ACCESS_LABELS = {
   operator: 'Operator',
@@ -31,20 +32,13 @@ export default function SessionCard({ session, isLoggingOut, onLogout }) {
   const accessLabel = ACCESS_LABELS[session.accessType] ?? 'Tidak diketahui'
   const statusMeta =
     BACKEND_STATUS_META[session.backendStatus] ?? BACKEND_STATUS_META.error
-  const maskedCode = session.companyCode
-    ? `${session.companyCode.slice(0, 6)}${'•'.repeat(
-        Math.max(0, session.companyCode.length - 6),
-      )}`
-    : '-'
 
   async function handleCopyToken() {
     if (!session.idToken) return
-    try {
-      await navigator.clipboard.writeText(session.idToken)
-      setCopiedToken(true)
+    const ok = await copyText(session.idToken)
+    setCopiedToken(ok)
+    if (ok) {
       window.setTimeout(() => setCopiedToken(false), 2000)
-    } catch {
-      setCopiedToken(false)
     }
   }
 
@@ -53,7 +47,8 @@ export default function SessionCard({ session, isLoggingOut, onLogout }) {
       <section className="auth-card" aria-labelledby="session-title">
         <div className="brand-header">
           <span className="brand-mark" aria-hidden="true">
-            aruna.org
+            <img className="brand-logo" src="/aruna-logo.png" alt="" />
+            aruna
           </span>
           <h1 id="session-title" className="auth-title role-title">
             Masuk Berhasil
@@ -90,12 +85,6 @@ export default function SessionCard({ session, isLoggingOut, onLogout }) {
               </span>
             </div>
           )}
-          <div className="session-row">
-            <span className="session-label">Kode Perusahaan</span>
-            <span className="session-value">
-              <code className="mono-chip">{maskedCode}</code>
-            </span>
-          </div>
           {session.member?.company_id && (
             <div className="session-row">
               <span className="session-label">ID Perusahaan</span>

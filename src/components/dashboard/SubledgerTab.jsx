@@ -21,13 +21,15 @@ import { formatDateID, formatMinorUnit, parseDecimalToMinor } from '../../utils/
 import {
   getAccessibleSubledgerTabs,
   getAllowedDocTypes,
+  getEffectiveRole,
 } from '../../utils/rbac'
 import { isValidUuid, pickMatchingOpenPeriod } from '../../utils/uuid'
 import QuickMasterModal from '../common/QuickMasterModal'
 import SearchableSelect from '../common/SearchableSelect'
 
 export default function SubledgerTab({ idToken, session }) {
-  const isAdmin = session?.role === 'admin'
+  const isAdmin = getEffectiveRole(session) === 'admin'
+  const [busyKey, setBusyKey] = useState('')
   const allowedTabs = useMemo(() => getAccessibleSubledgerTabs(session), [session])
   const allowedDocTypes = useMemo(() => getAllowedDocTypes(session), [session])
   const defaultSubtab = allowedTabs[0]?.id || 'parties'
@@ -142,7 +144,10 @@ export default function SubledgerTab({ idToken, session }) {
     if (periodManualOverride || periods.length === 0) return
     const matchedId = pickMatchingOpenPeriod(periods, docForm.issue_date)
     if (matchedId && matchedId !== docForm.period_id) {
-      setDocForm((prev) => ({ ...prev, period_id: matchedId }))
+      const timer = window.setTimeout(() => {
+        setDocForm((prev) => ({ ...prev, period_id: matchedId }))
+      }, 0)
+      return () => window.clearTimeout(timer)
     }
   }, [periods, docForm.issue_date, docForm.period_id, periodManualOverride])
 
@@ -181,9 +186,12 @@ export default function SubledgerTab({ idToken, session }) {
 
   async function handleCreateParty(e) {
     e.preventDefault()
+    if (busyKey) return
     setError('')
     setNotice('')
+    setBusyKey('party')
     const res = await createParty({ idToken, payload: partyForm })
+    setBusyKey('')
     if (!res.ok) return setError(res.error)
     setNotice(`Pihak ${partyForm.name} berhasil ditambahkan.`)
     setPartyForm({ party_type: 'customer', code: '', name: '', email: '', tax_id: '' })
@@ -222,6 +230,8 @@ export default function SubledgerTab({ idToken, session }) {
     if (!effectiveDocType) {
       return setError('Anda tidak memiliki scope untuk membuat dokumen ini.')
     }
+    if (busyKey) return
+    setBusyKey('document')
     const res = await createDocument({
       idToken,
       payload: {
@@ -244,6 +254,7 @@ export default function SubledgerTab({ idToken, session }) {
         ],
       },
     })
+    setBusyKey('')
     if (!res.ok) return setError(res.error)
     setNotice(`Dokumen ${docForm.doc_number} berhasil dibuat.`)
     setShowForm(false)
@@ -251,9 +262,12 @@ export default function SubledgerTab({ idToken, session }) {
   }
 
   async function handleIssueDocument(documentId) {
+    if (busyKey) return
     setError('')
     setNotice('')
+    setBusyKey(`issue-${documentId}`)
     const res = await updateDocumentStatus({ idToken, documentId, status: 'issued' })
+    setBusyKey('')
     if (!res.ok) return setError(res.error)
     setNotice('Status dokumen diubah menjadi issued.')
     await loadSubtab()
@@ -261,6 +275,7 @@ export default function SubledgerTab({ idToken, session }) {
 
   async function handleCreatePayment(e) {
     e.preventDefault()
+    if (busyKey) return
     setError('')
     setNotice('')
     if (!isValidUuid(payForm.party_id)) {
@@ -272,6 +287,7 @@ export default function SubledgerTab({ idToken, session }) {
     if (amountMinor === null || amountMinor <= 0) {
       return setError('Nominal pembayaran harus berupa angka desimal valid > 0.')
     }
+    setBusyKey('payment')
     const res = await createPayment({
       idToken,
       payload: {
@@ -285,6 +301,7 @@ export default function SubledgerTab({ idToken, session }) {
         reference: payForm.reference.trim(),
       },
     })
+    setBusyKey('')
     if (!res.ok) return setError(res.error)
     setNotice(`Pembayaran ${payForm.payment_number} berhasil dicatat.`)
     setShowForm(false)
@@ -293,6 +310,7 @@ export default function SubledgerTab({ idToken, session }) {
 
   async function handleCreateAsset(e) {
     e.preventDefault()
+    if (busyKey) return
     setError('')
     setNotice('')
     const nextErrors = {}
@@ -315,6 +333,7 @@ export default function SubledgerTab({ idToken, session }) {
     if (costMinor === null || salvageMinor === null || costMinor <= 0) {
       return setError('Biaya perolehan & nilai sisa harus angka desimal valid.')
     }
+    setBusyKey('asset')
     const res = await createFixedAsset({
       idToken,
       payload: {
@@ -329,6 +348,7 @@ export default function SubledgerTab({ idToken, session }) {
         useful_life_months: Number(assetForm.useful_life_months) || 24,
       },
     })
+    setBusyKey('')
     if (!res.ok) return setError(res.error)
     setNotice(`Aset tetap ${assetForm.asset_code} berhasil ditambahkan.`)
     setShowForm(false)
@@ -434,8 +454,8 @@ export default function SubledgerTab({ idToken, session }) {
             />
           </div>
           <div>
-            <button type="submit" className="btn btn-primary">
-              Simpan Pihak
+            <button type="submit" className="btn btn-primary" disabled={busyKey === 'party'}>
+              {busyKey === 'party' ? 'Menyimpan...' : 'Simpan Pihak'}
             </button>
           </div>
         </form>
@@ -568,8 +588,8 @@ export default function SubledgerTab({ idToken, session }) {
             </div>
           </div>
           <div>
-            <button type="submit" className="btn btn-primary">
-              Simpan Dokumen
+            <button type="submit" className="btn btn-primary" disabled={busyKey === 'document'}>
+              {busyKey === 'document' ? 'Menyimpan...' : 'Simpan Dokumen'}
             </button>
           </div>
         </form>
@@ -644,8 +664,8 @@ export default function SubledgerTab({ idToken, session }) {
             />
           </div>
           <div>
-            <button type="submit" className="btn btn-primary">
-              Simpan Pembayaran
+            <button type="submit" className="btn btn-primary" disabled={busyKey === 'payment'}>
+              {busyKey === 'payment' ? 'Menyimpan...' : 'Simpan Pembayaran'}
             </button>
           </div>
         </form>
@@ -755,8 +775,8 @@ export default function SubledgerTab({ idToken, session }) {
             />
           </div>
           <div>
-            <button type="submit" className="btn btn-primary">
-              Simpan Aset Tetap
+            <button type="submit" className="btn btn-primary" disabled={busyKey === 'asset'}>
+              {busyKey === 'asset' ? 'Menyimpan...' : 'Simpan Aset Tetap'}
             </button>
           </div>
         </form>
@@ -800,9 +820,10 @@ export default function SubledgerTab({ idToken, session }) {
                           <button
                             type="button"
                             className="btn btn-outline btn-sm"
+                            disabled={busyKey === `issue-${d.id}`}
                             onClick={() => handleIssueDocument(d.id)}
                           >
-                            Terbitkan
+                            {busyKey === `issue-${d.id}` ? 'Memproses...' : 'Terbitkan'}
                           </button>
                         )}
                       </td>
