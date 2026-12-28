@@ -566,9 +566,14 @@ export default function JournalsTab({ idToken, session }) {
                 Antrean Review ({pendingReviewItems.length})
               </button>
             </div>
-            {!perms.canCreate && (
+            {getEffectiveRole(session) === 'supervisor' && (
               <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                Mode Checker/Supervisor: perubahan nominal/akun dilakukan melalui <strong>Minta Revisi</strong>.
+                Mode Supervisor: Anda dapat membuat/mengedit draft milik sendiri; koreksi isi data Staff dilakukan melalui <strong>Minta Revisi</strong>.
+              </span>
+            )}
+            {!perms.canCreate && getEffectiveRole(session) !== 'supervisor' && (
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Mode Checker: perubahan nominal/akun dilakukan melalui <strong>Minta Revisi</strong>.
               </span>
             )}
           </div>

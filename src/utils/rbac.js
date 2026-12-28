@@ -379,11 +379,13 @@ export function getAccessibleSubledgerTabs(session) {
   }
 
   if (role === 'supervisor') {
+    const isViewer = !isDelegationExpired(session) && getRoleScope(session) === 'viewer'
+    const canWrite = !isViewer
     return [
-      { id: 'documents', label: 'Dokumen AR/AP', canWrite: false },
-      { id: 'payments', label: 'Pembayaran', canWrite: false },
-      { id: 'parties', label: 'Pihak (Parties)', canWrite: false },
-      { id: 'assets', label: 'Aset Tetap', canWrite: false },
+      { id: 'documents', label: 'Dokumen AR/AP', canWrite },
+      { id: 'payments', label: 'Pembayaran', canWrite },
+      { id: 'parties', label: 'Pihak (Parties)', canWrite },
+      { id: 'assets', label: 'Aset Tetap', canWrite },
     ]
   }
 
@@ -465,10 +467,19 @@ export function getJournalPermissions(session) {
   const isChecker = !expired && roleScope === 'checker'
   return {
     canView: role === 'admin' || role === 'supervisor' || role === 'staff',
-    canCreate: role === 'admin' || (role === 'staff' && !isViewer && !isChecker),
-    canSubmit: role === 'admin' || (role === 'staff' && !isViewer && !isChecker),
+    canCreate:
+      role === 'admin' ||
+      (role === 'supervisor' && !isViewer) ||
+      (role === 'staff' && !isViewer && !isChecker),
+    canSubmit:
+      role === 'admin' ||
+      (role === 'supervisor' && !isViewer) ||
+      (role === 'staff' && !isViewer && !isChecker),
     canApprove: role === 'admin' || role === 'supervisor' || isChecker,
-    canDeleteDraft: role === 'admin' || role === 'supervisor' || (role === 'staff' && !isViewer && !isChecker),
+    canDeleteDraft:
+      role === 'admin' ||
+      (role === 'supervisor' && !isViewer) ||
+      (role === 'staff' && !isViewer && !isChecker),
     canReverse: role === 'admin',
   }
 }
