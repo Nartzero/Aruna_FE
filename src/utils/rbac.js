@@ -200,8 +200,22 @@ export const NAV_ITEMS = [
   },
 ]
 
+function isDelegationExpired(session) {
+  const expiresAt = session?.member?.expires_at || session?.member?.delegation_expires_at
+  if (!expiresAt) return false
+  const ms = Date.parse(expiresAt)
+  return Number.isFinite(ms) && ms <= Date.now()
+}
+
+function getActivePermissions(session) {
+  if (isDelegationExpired(session)) return []
+  return Array.isArray(session?.member?.permissions) ? session.member.permissions : []
+}
+
 export function getMemberStatus(session) {
   if (!session) return 'pending'
+  const rawStatus = String(session.member?.status || '').trim().toLowerCase()
+  if (rawStatus === 'revoked' || rawStatus === 'inactive') return rawStatus
   if (session.member?.status) return session.member.status
   if (session.backendStatus === 'pending') return 'pending'
   if (session.backendStatus === 'verified') return 'active'
@@ -373,10 +387,11 @@ export function getAccessibleSubledgerTabs(session) {
     ]
   }
 
-  // Staff: disesuaikan ketat dengan scopes operasional atau division/permissions v2.0.
+  // Staff: disesuaikan dengan scopes operasional awal atau division/permissions v2.0
+  // (baik mode lean, growth, maupun enterprise).
   const scopes = getEffectiveScopes(session)
   const division = getUserDivision(session)
-  const perms = Array.isArray(session?.member?.permissions) ? session.member.permissions : []
+  const perms = getActivePermissions(session)
   const tabs = []
   const canSales =
     scopes.includes('sales') ||
@@ -394,7 +409,8 @@ export function getAccessibleSubledgerTabs(session) {
     scopes.includes('assets') ||
     division === 'operations_assets' ||
     perms.some((p) => p.startsWith('operations_assets:'))
-  const isViewer = getRoleScope(session) === 'viewer'
+  const isViewer = !isDelegationExpired(session) && getRoleScope(session) === 'viewer'
+  const hasAnyOperationalScope = canSales || canProc || canTreasury || canAssets
 
   if (canSales || canProc) {
     tabs.push({ id: 'documents', label: 'Dokumen AR/AP', canWrite: !isViewer })
@@ -402,8 +418,9 @@ export function getAccessibleSubledgerTabs(session) {
   if (canTreasury) {
     tabs.push({ id: 'payments', label: 'Pembayaran', canWrite: !isViewer })
   }
-  if (canSales || canProc || canTreasury || canAssets) {
-    tabs.push({ id: 'parties', label: 'Pihak (Parties)', canWrite: false })
+  if (hasAnyOperationalScope) {
+    // Staff dengan scope sales/procurement/treasury/assets dapat membuat data pihak baru.
+    tabs.push({ id: 'parties', label: 'Pihak (Parties)', canWrite: !isViewer && (canSales || canProc) })
   }
   if (canAssets) {
     tabs.push({ id: 'assets', label: 'Aset Tetap', canWrite: !isViewer })
@@ -443,12 +460,15 @@ export function getAllowedDocTypes(session) {
 export function getJournalPermissions(session) {
   const role = getEffectiveRole(session)
   const roleScope = getRoleScope(session)
-  const isViewer = roleScope === 'viewer'
+  const expired = isDelegationExpired(session)
+  const isViewer = !expired && roleScope === 'viewer'
+  const isChecker = !expired && roleScope === 'checker'
   return {
     canView: role === 'admin' || role === 'supervisor' || role === 'staff',
-    canCreate: role === 'admin' || (role === 'staff' && !isViewer),
-    canSubmit: role === 'admin' || (role === 'staff' && !isViewer),
-    canApprove: role === 'admin' || role === 'supervisor' || roleScope === 'checker',
+    canCreate: role === 'admin' || (role === 'staff' && !isViewer && !isChecker),
+    canSubmit: role === 'admin' || (role === 'staff' && !isViewer && !isChecker),
+    canApprove: role === 'admin' || role === 'supervisor' || isChecker,
+    canDeleteDraft: role === 'admin' || role === 'supervisor' || (role === 'staff' && !isViewer && !isChecker),
     canReverse: role === 'admin',
   }
 }

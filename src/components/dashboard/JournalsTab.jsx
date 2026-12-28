@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   approveJournal,
   createJournalDraft,
+  deleteJournal,
   getJournal,
   listJournals,
   reverseJournal,
@@ -453,6 +454,29 @@ export default function JournalsTab({ idToken, session }) {
     }
   }
 
+  async function handleDelete(journal) {
+    const label = String(journal.status || '').toLowerCase() === 'draft' ? 'draft' : 'jurnal non-posted'
+    if (!window.confirm(`Hapus ${label} ${journal.journal_number}? Tindakan ini tidak dapat dibatalkan.`)) {
+      return
+    }
+    setError('')
+    setNotice('')
+    setBusyId(journal.id)
+    const res = await deleteJournal({ idToken: idTokenRef.current, journalId: journal.id })
+    setBusyId('')
+    if (!res.ok) {
+      setError(res.error)
+      return
+    }
+    removeJournalDraft(getJournalDraftKey(companyId, journal.id))
+    setNotice(`Jurnal ${journal.journal_number} berhasil dihapus.`)
+    if (editingJournal?.id === journal.id) {
+      setEditingJournal(null)
+      setShowCreate(false)
+    }
+    await loadJournals()
+  }
+
   async function handleReverse(journal) {
     const reversalNumber = window.prompt(
       `Nomor jurnal pembalik untuk ${journal.journal_number}:`,
@@ -798,10 +822,16 @@ export default function JournalsTab({ idToken, session }) {
                       j.created_by_code &&
                       String(j.created_by_code).toUpperCase() === userCode.toUpperCase(),
                   )
+                  const isSupervisor = getEffectiveRole(session) === 'supervisor'
                   const canEditEntry =
                     perms.canCreate &&
                     (statusKey === 'draft' || needsRevision) &&
                     (isAdmin || isOwnEntry)
+                  const canDeleteEntry =
+                    perms.canDeleteDraft &&
+                    statusKey !== 'posted' &&
+                    statusKey !== 'reversed' &&
+                    (isAdmin || isSupervisor || (statusKey === 'draft' && isOwnEntry))
                   const badge = STATUS_BADGE[statusKey] ?? 'badge-info'
                   const busy = busyId === j.id || loadingEditId === j.id
                   return (
@@ -886,6 +916,16 @@ export default function JournalsTab({ idToken, session }) {
                               disabled={busy}
                             >
                               Reversal
+                            </button>
+                          )}
+                          {canDeleteEntry && (
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() => void handleDelete(j)}
+                              disabled={busy}
+                            >
+                              {statusKey === 'draft' ? 'Hapus Draft' : 'Hapus'}
                             </button>
                           )}
                         </div>

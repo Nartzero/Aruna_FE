@@ -11,6 +11,7 @@ import { formatDateID } from '../../utils/money'
 import {
   NAV_ITEMS,
   canAccessNavItem,
+  getAccessibleSubledgerTabs,
   getEffectiveRole,
   getOperatingMode,
   getRoleDisplayLabel,
@@ -193,7 +194,10 @@ export default function DashboardLayout({
     }
     if (itemId === 'executive') return 'LOCKED'
     if (itemId === 'rbac_requests' && !isAdmin) return 'Ajukan'
-    if (isSupervisor && itemId === 'subledger') return 'RO'
+    if (itemId === 'subledger') {
+      const hasWrite = getAccessibleSubledgerTabs(session).some((t) => t.canWrite)
+      return hasWrite ? '' : 'RO'
+    }
     if (isSupervisor && (itemId === 'cashflow' || itemId === 'audit')) return 'Review'
     return ''
   }

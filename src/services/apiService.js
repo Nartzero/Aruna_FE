@@ -528,6 +528,13 @@ export function updateJournalDraft({ idToken, journalId, payload }) {
   })
 }
 
+export function deleteJournal({ idToken, journalId }) {
+  return requestJson(`/api/v1/journals/${encodeURIComponent(journalId)}`, {
+    method: 'DELETE',
+    idToken,
+  })
+}
+
 export function submitJournal({ idToken, journalId }) {
   return requestJson(`/api/v1/journals/${encodeURIComponent(journalId)}/submit`, {
     method: 'POST',
