@@ -732,6 +732,92 @@ export function createFixedAsset({ idToken, payload }) {
 }
 
 /* =========================
+ * Sub-Ledger Approval Workflow & Revision History (4 Tab)
+ * ========================= */
+
+function subledgerWorkflowPath(entityType, id, suffix = '') {
+  return `/api/v1/subledger/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}${suffix}`
+}
+
+export function submitSubledgerToSupervisor({ idToken, entityType, id, version = 0, note = '' }) {
+  return requestJson(subledgerWorkflowPath(entityType, id, '/submit-to-supervisor'), {
+    method: 'POST',
+    idToken,
+    body: {
+      ...(version > 0 ? { version } : {}),
+      ...(note.trim() ? { note: note.trim() } : {}),
+    },
+  })
+}
+
+export function requestSubledgerRevision({ idToken, entityType, id, version = 0, note }) {
+  return requestJson(subledgerWorkflowPath(entityType, id, '/request-revision'), {
+    method: 'POST',
+    idToken,
+    body: {
+      ...(version > 0 ? { version } : {}),
+      note: String(note || '').trim(),
+    },
+  })
+}
+
+export function submitSubledgerToAdmin({ idToken, entityType, id, version = 0, note = '' }) {
+  return requestJson(subledgerWorkflowPath(entityType, id, '/submit-to-admin'), {
+    method: 'POST',
+    idToken,
+    body: {
+      ...(version > 0 ? { version } : {}),
+      ...(note.trim() ? { note: note.trim() } : {}),
+    },
+  })
+}
+
+export function approveSubledgerRecord({ idToken, entityType, id, version = 0, note = '' }) {
+  return requestJson(subledgerWorkflowPath(entityType, id, '/approve'), {
+    method: 'POST',
+    idToken,
+    body: {
+      ...(version > 0 ? { version } : {}),
+      ...(note.trim() ? { note: note.trim() } : {}),
+    },
+  })
+}
+
+export function rejectSubledgerRecord({ idToken, entityType, id, version = 0, reason }) {
+  return requestJson(subledgerWorkflowPath(entityType, id, '/reject'), {
+    method: 'POST',
+    idToken,
+    body: {
+      ...(version > 0 ? { version } : {}),
+      reason: String(reason || '').trim(),
+    },
+  })
+}
+
+export function getSubledgerRevisions({ idToken, entityType, id }) {
+  return requestJson(subledgerWorkflowPath(entityType, id, '/revisions'), {
+    method: 'GET',
+    idToken,
+  })
+}
+
+export function editSubledgerRecord({ idToken, entityType, id, payload }) {
+  return requestJson(subledgerWorkflowPath(entityType, id, ''), {
+    method: 'PATCH',
+    idToken,
+    body: payload,
+  })
+}
+
+export function deleteSubledgerRecord({ idToken, entityType, id, version = 0 }) {
+  const qs = version > 0 ? `?version=${encodeURIComponent(version)}` : ''
+  return requestJson(subledgerWorkflowPath(entityType, id, qs), {
+    method: 'DELETE',
+    idToken,
+  })
+}
+
+/* =========================
  * Enterprise Expansion v2.0
  * ========================= */
 

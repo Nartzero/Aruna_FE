@@ -517,6 +517,86 @@ export function isPendingAdminApprovalStatus(status) {
   return String(status || '').trim().toUpperCase() === 'PENDING_ADMIN_APPROVAL'
 }
 
+export const WORKFLOW_STATUS_LABELS = {
+  draft: 'Draft',
+  pending_supervisor_review: 'Menunggu Review Supervisor',
+  needs_revision: 'Perlu Revisi',
+  pending_admin_approval: 'Menunggu ACC Admin',
+  approved_posted: 'Disetujui & Posted',
+  rejected: 'Ditolak',
+}
+
+export const WORKFLOW_STATUS_BADGE_CLASS = {
+  draft: 'badge-info',
+  pending_supervisor_review: 'badge-warning',
+  needs_revision: 'badge-error',
+  pending_admin_approval: 'badge-warning',
+  approved_posted: 'badge-success',
+  rejected: 'badge-error',
+}
+
+export function normalizeWorkflowStatus(row) {
+  const raw = String(row?.workflow_status || '').trim().toLowerCase()
+  if (Object.prototype.hasOwnProperty.call(WORKFLOW_STATUS_LABELS, raw)) {
+    return raw
+  }
+  return 'draft'
+}
+
+/**
+ * Menentukan aksi workflow yang diizinkan pada sebuah baris Sub-Ledger (4 tab)
+ * berdasarkan peran efektif, status workflow, dan kepemilikan (SoD).
+ */
+export function getSubledgerWorkflowActions(session, row) {
+  const role = getEffectiveRole(session)
+  const userCode = String(session?.member?.user_code || session?.userCode || '').trim()
+  const status = normalizeWorkflowStatus(row)
+  const createdBy = String(row?.created_by_code || '').trim()
+  const isOwner = !createdBy || !userCode || createdBy === userCode
+  const isSelfMaker = Boolean(createdBy && userCode && createdBy === userCode)
+
+  const canEdit =
+    (role === 'staff' && isOwner && (status === 'draft' || status === 'needs_revision')) ||
+    (role === 'supervisor' &&
+      (status === 'draft' || status === 'pending_supervisor_review' || status === 'needs_revision')) ||
+    (role === 'admin' && status !== 'approved_posted' && status !== 'rejected')
+
+  const canSubmitToSupervisor =
+    (role === 'staff' && isOwner && (status === 'draft' || status === 'needs_revision')) ||
+    ((role === 'supervisor' || role === 'admin') &&
+      (status === 'draft' || status === 'needs_revision'))
+
+  const canRequestRevision =
+    (role === 'supervisor' && status === 'pending_supervisor_review') ||
+    (role === 'admin' &&
+      (status === 'pending_supervisor_review' || status === 'pending_admin_approval'))
+
+  const canSubmitToAdmin =
+    (role === 'supervisor' || role === 'admin') && status === 'pending_supervisor_review'
+
+  const canApprovePost =
+    role === 'admin' && status === 'pending_admin_approval' && !isSelfMaker
+
+  const canReject = role === 'admin' && status === 'pending_admin_approval'
+
+  const canDeleteDraft =
+    (role === 'staff' && isOwner && (status === 'draft' || status === 'needs_revision')) ||
+    (role === 'admin' && status !== 'approved_posted')
+
+  return {
+    status,
+    canEdit,
+    canSubmitToSupervisor,
+    canRequestRevision,
+    canSubmitToAdmin,
+    canApprovePost,
+    canReject,
+    canDeleteDraft,
+    canViewRevisions: role === 'admin' || role === 'supervisor' || role === 'staff',
+    isSelfMaker,
+  }
+}
+
 export function canAccessNavItem(session, itemId, overrideMode = '') {
   const role = getEffectiveRole(session)
   const roleScope = getRoleScope(session)

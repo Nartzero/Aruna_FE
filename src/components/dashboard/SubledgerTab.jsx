@@ -1,17 +1,25 @@
 import { displayLabel } from '../../utils/displayLabel'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  approveSubledgerRecord,
   createChangeRequest,
   createDocument,
   createFixedAsset,
   createParty,
   createPayment,
+  deleteSubledgerRecord,
+  editSubledgerRecord,
+  getSubledgerRevisions,
   listChangeRequests,
   listDocuments,
   listFixedAssets,
   listParties,
   listPayments,
+  rejectSubledgerRecord,
+  requestSubledgerRevision,
   reviewChangeRequest,
+  submitSubledgerToAdmin,
+  submitSubledgerToSupervisor,
   updateDocumentStatus,
 } from '../../services/apiService'
 import {
@@ -22,9 +30,13 @@ import {
 } from '../../hooks/useLookupOptions'
 import { formatDateID, formatMinorUnit, parseDecimalToMinor } from '../../utils/money'
 import {
+  WORKFLOW_STATUS_BADGE_CLASS,
+  WORKFLOW_STATUS_LABELS,
   getAccessibleSubledgerTabs,
   getAllowedDocTypes,
   getEffectiveRole,
+  getSubledgerWorkflowActions,
+  normalizeWorkflowStatus,
 } from '../../utils/rbac'
 import { isValidUuid, pickMatchingOpenPeriod } from '../../utils/uuid'
 import QuickMasterModal from '../common/QuickMasterModal'
@@ -206,6 +218,12 @@ export default function SubledgerTab({ idToken, session }) {
   const [crRejectModal, setCrRejectModal] = useState(null)
   const [crRejectReason, setCrRejectReason] = useState('')
   const [crRejectError, setCrRejectError] = useState('')
+  const [wfNoteModal, setWfNoteModal] = useState(null) // { mode: 'revision'|'reject'|'submit_admin', row }
+  const [wfNoteText, setWfNoteText] = useState('')
+  const [wfNoteError, setWfNoteError] = useState('')
+  const [editModal, setEditModal] = useState(null) // { row, values, note }
+  const [editError, setEditError] = useState('')
+  const [revModal, setRevModal] = useState(null) // { row, loading, items, error }
 
   const {
     periods,
@@ -389,6 +407,340 @@ export default function SubledgerTab({ idToken, session }) {
     () => changeRequests.filter((cr) => cr.status === 'PENDING_ADMIN_APPROVAL'),
     [changeRequests],
   )
+
+  const pendingAdminQueueCount = useMemo(
+    () => rows.filter((r) => normalizeWorkflowStatus(r) === 'pending_admin_approval').length,
+    [rows],
+  )
+
+  const pendingSupervisorQueueCount = useMemo(
+    () => rows.filter((r) => normalizeWorkflowStatus(r) === 'pending_supervisor_review').length,
+    [rows],
+  )
+
+  async function handleOpenRevisions(row) {
+    const entityType = entityTypeForSubtab(activeSubtab)
+    setRevModal({ row, loading: true, items: [], error: '' })
+    const res = await getSubledgerRevisions({
+      idToken: idTokenRef.current,
+      entityType,
+      id: row.id,
+    })
+    if (!res.ok) {
+      setRevModal({ row, loading: false, items: [], error: res.error })
+      return
+    }
+    setRevModal({
+      row,
+      loading: false,
+      items: Array.isArray(res.data) ? res.data : [],
+      error: '',
+    })
+  }
+
+  function openEditModal(row) {
+    setEditError('')
+    let values = {}
+    if (activeSubtab === 'documents') {
+      values = {
+        doc_number: row.doc_number || '',
+        issue_date: row.issue_date || '',
+        due_date: row.due_date || '',
+        subtotal: row.subtotal !== undefined ? String(row.subtotal) : '',
+        tax_amount: row.tax_amount !== undefined ? String(row.tax_amount) : '',
+        total_amount: row.total_amount !== undefined ? String(row.total_amount) : '',
+      }
+    } else if (activeSubtab === 'payments') {
+      values = {
+        payment_number: row.payment_number || '',
+        payment_date: row.payment_date || '',
+        method: row.method || 'bank_transfer',
+        amount: row.amount !== undefined ? String(row.amount) : '',
+        reference: row.reference || '',
+      }
+    } else if (activeSubtab === 'parties') {
+      values = {
+        name: row.name || '',
+        party_type: row.party_type || 'customer',
+        email: row.email || '',
+        tax_id: row.tax_id || '',
+      }
+    } else {
+      values = {
+        asset_code: row.asset_code || '',
+        name: row.name || '',
+        acquisition_cost: row.acquisition_cost !== undefined ? String(row.acquisition_cost) : '',
+        salvage_value: row.salvage_value !== undefined ? String(row.salvage_value) : '',
+        useful_life_months: String(row.useful_life_months || 24),
+      }
+    }
+    setEditModal({ row, values, note: '' })
+  }
+
+  async function handleSaveEditModal(e) {
+    e.preventDefault()
+    if (!editModal) return
+    const { row, values, note } = editModal
+    const entityType = entityTypeForSubtab(activeSubtab)
+    const payload = {
+      ...values,
+      ...(row.version ? { version: Number(row.version) } : {}),
+      ...(note.trim() ? { note: note.trim() } : {}),
+    }
+    if (activeSubtab === 'assets' && payload.useful_life_months) {
+      payload.useful_life_months = Number(payload.useful_life_months)
+    }
+    setBusyKey(`edit-${row.id}`)
+    setEditError('')
+    setError('')
+    setNotice('')
+    const res = await editSubledgerRecord({
+      idToken: idTokenRef.current,
+      entityType,
+      id: row.id,
+      payload,
+    })
+    setBusyKey('')
+    if (!res.ok) {
+      setEditError(res.error)
+      return
+    }
+    setEditModal(null)
+    setNotice(
+      `Perubahan pada ${labelForSubledgerRow(activeSubtab, row)} disimpan ke riwayat revisi (v${res.data?.version || '-'}).`,
+    )
+    await loadSubtab()
+  }
+
+  async function handleWorkflowSubmitToSupervisor(row) {
+    if (busyKey) return
+    setBusyKey(`wf-sup-${row.id}`)
+    setError('')
+    setNotice('')
+    const res = await submitSubledgerToSupervisor({
+      idToken: idTokenRef.current,
+      entityType: entityTypeForSubtab(activeSubtab),
+      id: row.id,
+      version: Number(row.version || 0),
+    })
+    setBusyKey('')
+    if (!res.ok) return setError(res.error)
+    setNotice(`${labelForSubledgerRow(activeSubtab, row)} diajukan ke Supervisor.`)
+    await loadSubtab()
+  }
+
+  async function handleWorkflowApprovePost(row) {
+    if (busyKey) return
+    setBusyKey(`wf-acc-${row.id}`)
+    setError('')
+    setNotice('')
+    const res = await approveSubledgerRecord({
+      idToken: idTokenRef.current,
+      entityType: entityTypeForSubtab(activeSubtab),
+      id: row.id,
+      version: Number(row.version || 0),
+    })
+    setBusyKey('')
+    if (!res.ok) return setError(res.error)
+    setNotice(`${labelForSubledgerRow(activeSubtab, row)} disetujui (ACC) & Posted.`)
+    await loadSubtab()
+  }
+
+  async function handleWorkflowDeleteDraft(row) {
+    if (busyKey) return
+    setBusyKey(`wf-del-${row.id}`)
+    setError('')
+    setNotice('')
+    const res = await deleteSubledgerRecord({
+      idToken: idTokenRef.current,
+      entityType: entityTypeForSubtab(activeSubtab),
+      id: row.id,
+      version: Number(row.version || 0),
+    })
+    setBusyKey('')
+    if (!res.ok) return setError(res.error)
+    setNotice(`Draft ${labelForSubledgerRow(activeSubtab, row)} berhasil dihapus.`)
+    await loadSubtab()
+  }
+
+  async function handleConfirmWfNoteModal(e) {
+    e.preventDefault()
+    if (!wfNoteModal) return
+    const { mode, row } = wfNoteModal
+    const text = wfNoteText.trim()
+    if ((mode === 'revision' || mode === 'reject') && !text) {
+      setWfNoteError(mode === 'reject' ? 'Alasan penolakan wajib diisi.' : 'Catatan revisi wajib diisi.')
+      return
+    }
+    const entityType = entityTypeForSubtab(activeSubtab)
+    setBusyKey(`wf-note-${row.id}`)
+    setWfNoteError('')
+    setError('')
+    setNotice('')
+    let res
+    if (mode === 'revision') {
+      res = await requestSubledgerRevision({
+        idToken: idTokenRef.current,
+        entityType,
+        id: row.id,
+        version: Number(row.version || 0),
+        note: text,
+      })
+    } else if (mode === 'reject') {
+      res = await rejectSubledgerRecord({
+        idToken: idTokenRef.current,
+        entityType,
+        id: row.id,
+        version: Number(row.version || 0),
+        reason: text,
+      })
+    } else {
+      res = await submitSubledgerToAdmin({
+        idToken: idTokenRef.current,
+        entityType,
+        id: row.id,
+        version: Number(row.version || 0),
+        note: text,
+      })
+    }
+    setBusyKey('')
+    if (!res.ok) {
+      setWfNoteError(res.error)
+      return
+    }
+    setWfNoteModal(null)
+    setWfNoteText('')
+    if (mode === 'revision') {
+      setNotice(`Permintaan revisi untuk ${labelForSubledgerRow(activeSubtab, row)} dikirim ke Staff.`)
+    } else if (mode === 'reject') {
+      setNotice(`${labelForSubledgerRow(activeSubtab, row)} ditolak (rejected).`)
+    } else {
+      setNotice(`${labelForSubledgerRow(activeSubtab, row)} diajukan ke Admin untuk ACC akhir.`)
+    }
+    await loadSubtab()
+  }
+
+  function renderWorkflowCell(row) {
+    const wf = normalizeWorkflowStatus(row)
+    const label = WORKFLOW_STATUS_LABELS[wf] || wf
+    const badgeClass = WORKFLOW_STATUS_BADGE_CLASS[wf] || 'badge-info'
+    return (
+      <div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span className={`status-badge ${badgeClass}`} style={{ marginTop: 0, fontSize: 10 }}>
+            {label}
+          </span>
+          {row.version ? (
+            <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>v{row.version}</span>
+          ) : null}
+        </div>
+        {row.review_note && (
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+            Catatan: {row.review_note}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  function renderWorkflowActions(row) {
+    const act = getSubledgerWorkflowActions(session, row)
+    return (
+      <div className="table-actions" style={{ flexWrap: 'wrap' }}>
+        {act.canEdit && (
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={Boolean(busyKey)}
+            onClick={() => openEditModal(row)}
+          >
+            {isSupervisor || isAdmin ? 'Koreksi Data' : 'Edit'}
+          </button>
+        )}
+        {act.canSubmitToSupervisor && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={busyKey === `wf-sup-${row.id}`}
+            onClick={() => void handleWorkflowSubmitToSupervisor(row)}
+          >
+            {busyKey === `wf-sup-${row.id}` ? 'Mengirim...' : 'Ajukan ke Supervisor'}
+          </button>
+        )}
+        {act.canSubmitToAdmin && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={Boolean(busyKey)}
+            onClick={() => {
+              setWfNoteModal({ mode: 'submit_admin', row })
+              setWfNoteText('')
+              setWfNoteError('')
+            }}
+          >
+            Ajukan ke Admin
+          </button>
+        )}
+        {act.canRequestRevision && (
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={Boolean(busyKey)}
+            onClick={() => {
+              setWfNoteModal({ mode: 'revision', row })
+              setWfNoteText('')
+              setWfNoteError('')
+            }}
+          >
+            Minta Revisi
+          </button>
+        )}
+        {act.canApprovePost && (
+          <button
+            type="button"
+            className="btn btn-success btn-sm"
+            disabled={busyKey === `wf-acc-${row.id}`}
+            onClick={() => void handleWorkflowApprovePost(row)}
+          >
+            {busyKey === `wf-acc-${row.id}` ? 'Memproses...' : 'ACC / Approve'}
+          </button>
+        )}
+        {act.canReject && (
+          <button
+            type="button"
+            className="btn btn-danger btn-sm"
+            disabled={Boolean(busyKey)}
+            onClick={() => {
+              setWfNoteModal({ mode: 'reject', row })
+              setWfNoteText('')
+              setWfNoteError('')
+            }}
+          >
+            Reject
+          </button>
+        )}
+        {act.canDeleteDraft && (
+          <button
+            type="button"
+            className="btn btn-danger btn-sm"
+            disabled={busyKey === `wf-del-${row.id}`}
+            onClick={() => void handleWorkflowDeleteDraft(row)}
+          >
+            Hapus Draft
+          </button>
+        )}
+        {act.canViewRevisions && (
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => void handleOpenRevisions(row)}
+          >
+            Riwayat
+          </button>
+        )}
+      </div>
+    )
+  }
 
   function openProposalModal(row, action) {
     setProposalModal({ row, action })
@@ -680,6 +1032,18 @@ export default function SubledgerTab({ idToken, session }) {
       <div className="dash-card-head">
         <div>
           <h2 className="dash-card-title">Sub-Ledger AR/AP & Aset</h2>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+            {isAdmin && pendingAdminQueueCount > 0 && (
+              <span className="status-badge badge-warning" style={{ marginTop: 0 }}>
+                {pendingAdminQueueCount} Antrean Menunggu ACC Admin
+              </span>
+            )}
+            {(isSupervisor || isAdmin) && pendingSupervisorQueueCount > 0 && (
+              <span className="status-badge badge-info" style={{ marginTop: 0 }}>
+                {pendingSupervisorQueueCount} Menunggu Review Supervisor
+              </span>
+            )}
+          </div>
         </div>
         <div className="table-actions">
           <button
@@ -1223,9 +1587,9 @@ export default function SubledgerTab({ idToken, session }) {
                   <th>Nomor</th>
                   <th>Tipe</th>
                   <th>Jatuh Tempo</th>
-                  <th>Status</th>
+                  <th>Status Workflow</th>
                   <th className="num">Total</th>
-                  {canWrite && <th>Aksi</th>}
+                  <th>Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -1250,9 +1614,10 @@ export default function SubledgerTab({ idToken, session }) {
                       <td>{d.doc_type}</td>
                       <td>{formatDateID(d.due_date)}</td>
                       <td>
-                        <span className="status-badge badge-info" style={{ marginTop: 0 }}>
+                        <span className="status-badge badge-info" style={{ marginTop: 0, marginBottom: 4 }}>
                           {displayLabel(d.status)}
                         </span>
+                        {renderWorkflowCell(d)}
                         {pendingCR && (
                           <div style={{ marginTop: 4 }}>
                             <span className="status-badge badge-warning" style={{ marginTop: 0, fontSize: 10 }}>
@@ -1262,42 +1627,20 @@ export default function SubledgerTab({ idToken, session }) {
                         )}
                       </td>
                       <td className="num">{formatMinorUnit(d.total_amount, d.currency)}</td>
-                      {canWrite && (
-                        <td>
-                          <div className="table-actions">
-                            {d.status === 'draft' && !pendingCR && (
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm"
-                                disabled={busyKey === `issue-${d.id}`}
-                                onClick={() => handleIssueDocument(d.id)}
-                              >
-                                {busyKey === `issue-${d.id}` ? 'Memproses...' : 'Terbitkan'}
-                              </button>
-                            )}
-                            {isSupervisor && !pendingCR && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="btn btn-outline btn-sm"
-                                  disabled={busyKey === `cr-${d.id}`}
-                                  onClick={() => openProposalModal(d, 'UPDATE')}
-                                >
-                                  Ajukan Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-danger btn-sm"
-                                  disabled={busyKey === `cr-${d.id}`}
-                                  onClick={() => openProposalModal(d, 'DELETE')}
-                                >
-                                  Ajukan Hapus
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      )}
+                      <td>
+                        {renderWorkflowActions(d)}
+                        {canWrite && d.status === 'draft' && normalizeWorkflowStatus(d) === 'approved_posted' && !pendingCR && (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            style={{ marginTop: 4 }}
+                            disabled={busyKey === `issue-${d.id}`}
+                            onClick={() => handleIssueDocument(d.id)}
+                          >
+                            {busyKey === `issue-${d.id}` ? 'Memproses...' : 'Terbitkan'}
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   )
                 })}
@@ -1313,8 +1656,9 @@ export default function SubledgerTab({ idToken, session }) {
                   <th>Arah</th>
                   <th>Tanggal</th>
                   <th>Metode</th>
+                  <th>Status Workflow</th>
                   <th className="num">Nominal</th>
-                  {isSupervisor && canWrite && <th>Aksi</th>}
+                  <th>Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -1339,29 +1683,9 @@ export default function SubledgerTab({ idToken, session }) {
                       <td>{p.direction}</td>
                       <td>{formatDateID(p.payment_date)}</td>
                       <td>{p.method}</td>
+                      <td>{renderWorkflowCell(p)}</td>
                       <td className="num">{formatMinorUnit(p.amount, p.currency)}</td>
-                      {isSupervisor && canWrite && (
-                        <td>
-                          {!pendingCR && (
-                            <div className="table-actions">
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm"
-                                onClick={() => openProposalModal(p, 'UPDATE')}
-                              >
-                                Ajukan Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-danger btn-sm"
-                                onClick={() => openProposalModal(p, 'DELETE')}
-                              >
-                                Ajukan Hapus
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      )}
+                      <td>{renderWorkflowActions(p)}</td>
                     </tr>
                   )
                 })}
@@ -1377,8 +1701,8 @@ export default function SubledgerTab({ idToken, session }) {
                   <th>Nama</th>
                   <th>Tipe</th>
                   <th>Email</th>
-                  <th>Status</th>
-                  {isSupervisor && canWrite && <th>Aksi</th>}
+                  <th>Status Workflow</th>
+                  <th>Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -1408,33 +1732,13 @@ export default function SubledgerTab({ idToken, session }) {
                       <td>
                         <span
                           className={`status-badge ${p.is_active ? 'badge-success' : 'badge-error'}`}
-                          style={{ marginTop: 0 }}
+                          style={{ marginTop: 0, marginBottom: 4 }}
                         >
                           {p.is_active ? 'Aktif' : 'Nonaktif'}
                         </span>
+                        {renderWorkflowCell(p)}
                       </td>
-                      {isSupervisor && canWrite && (
-                        <td>
-                          {!pendingCR && (
-                            <div className="table-actions">
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm"
-                                onClick={() => openProposalModal(p, 'UPDATE')}
-                              >
-                                Ajukan Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-danger btn-sm"
-                                onClick={() => openProposalModal(p, 'DELETE')}
-                              >
-                                Ajukan Hapus
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      )}
+                      <td>{renderWorkflowActions(p)}</td>
                     </tr>
                   )
                 })}
@@ -1451,8 +1755,8 @@ export default function SubledgerTab({ idToken, session }) {
                   <th>Tanggal Perolehan</th>
                   <th>Umur (Bulan)</th>
                   <th className="num">Nilai Perolehan</th>
-                  <th>Status</th>
-                  {isSupervisor && canWrite && <th>Aksi</th>}
+                  <th>Status Workflow</th>
+                  <th>Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -1481,32 +1785,12 @@ export default function SubledgerTab({ idToken, session }) {
                       <td>{a.useful_life_months}</td>
                       <td className="num">{formatMinorUnit(a.acquisition_cost)}</td>
                       <td>
-                        <span className="status-badge badge-success" style={{ marginTop: 0 }}>
+                        <span className="status-badge badge-success" style={{ marginTop: 0, marginBottom: 4 }}>
                           {displayLabel(a.status)}
                         </span>
+                        {renderWorkflowCell(a)}
                       </td>
-                      {isSupervisor && canWrite && (
-                        <td>
-                          {!pendingCR && (
-                            <div className="table-actions">
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm"
-                                onClick={() => openProposalModal(a, 'UPDATE')}
-                              >
-                                Ajukan Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-danger btn-sm"
-                                onClick={() => openProposalModal(a, 'DELETE')}
-                              >
-                                Ajukan Hapus
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      )}
+                      <td>{renderWorkflowActions(a)}</td>
                     </tr>
                   )
                 })}
@@ -1674,6 +1958,247 @@ export default function SubledgerTab({ idToken, session }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {wfNoteModal && (
+        <div
+          className="quick-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi Aksi Workflow Sub-Ledger"
+        >
+          <div className="quick-modal-card">
+            <div className="dash-card-head" style={{ marginBottom: 12 }}>
+              <h3 className="dash-card-title" style={{ fontSize: 16 }}>
+                {wfNoteModal.mode === 'revision'
+                  ? 'Minta Revisi ke Staff'
+                  : wfNoteModal.mode === 'reject'
+                    ? 'Reject Pengajuan'
+                    : 'Ajukan ke Admin'}{' '}
+                — <code className="mono-chip">{labelForSubledgerRow(activeSubtab, wfNoteModal.row)}</code>
+              </h3>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setWfNoteModal(null)}
+              >
+                Tutup
+              </button>
+            </div>
+            {wfNoteError && (
+              <div className="alert alert-error" role="alert" style={{ marginBottom: 12 }}>
+                {wfNoteError}
+              </div>
+            )}
+            <form className="dash-form" onSubmit={handleConfirmWfNoteModal}>
+              <div className="field">
+                <label className="field-label" htmlFor="sl-wf-note">
+                  {wfNoteModal.mode === 'revision'
+                    ? 'Catatan Revisi (Wajib)'
+                    : wfNoteModal.mode === 'reject'
+                      ? 'Alasan Penolakan (Wajib)'
+                      : 'Ringkasan / Catatan untuk Admin (Opsional)'}
+                </label>
+                <textarea
+                  id="sl-wf-note"
+                  className="dash-input"
+                  rows={3}
+                  value={wfNoteText}
+                  onChange={(e) => {
+                    setWfNoteText(e.target.value)
+                    if (wfNoteError) setWfNoteError('')
+                  }}
+                  required={wfNoteModal.mode !== 'submit_admin'}
+                  autoFocus
+                />
+              </div>
+              <div className="table-actions">
+                <button
+                  type="submit"
+                  className={wfNoteModal.mode === 'reject' ? 'btn btn-danger' : 'btn btn-primary'}
+                  disabled={busyKey === `wf-note-${wfNoteModal.row.id}`}
+                >
+                  {wfNoteModal.mode === 'revision'
+                    ? 'Kirim Permintaan Revisi'
+                    : wfNoteModal.mode === 'reject'
+                      ? 'Konfirmasi Reject'
+                      : 'Ajukan ke Admin'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setWfNoteModal(null)}
+                >
+                  Batal
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {editModal && (
+        <div
+          className="quick-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Koreksi Data Sub-Ledger"
+        >
+          <div className="quick-modal-card">
+            <div className="dash-card-head" style={{ marginBottom: 12 }}>
+              <h3 className="dash-card-title" style={{ fontSize: 16 }}>
+                {isSupervisor || isAdmin ? 'Koreksi Data' : 'Edit Draft'} —{' '}
+                <code className="mono-chip">{labelForSubledgerRow(activeSubtab, editModal.row)}</code>{' '}
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  (v{editModal.row.version || 1})
+                </span>
+              </h3>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setEditModal(null)}
+              >
+                Tutup
+              </button>
+            </div>
+            {editError && (
+              <div className="alert alert-error" role="alert" style={{ marginBottom: 12 }}>
+                {editError}
+              </div>
+            )}
+            <form className="dash-form" onSubmit={handleSaveEditModal}>
+              {Object.entries(editModal.values).map(([k, val]) => (
+                <div className="field" key={k}>
+                  <label className="field-label" htmlFor={`sl-edit-${k}`}>
+                    {displayLabel(k)}
+                  </label>
+                  <input
+                    id={`sl-edit-${k}`}
+                    className="dash-input"
+                    value={val}
+                    onChange={(e) =>
+                      setEditModal((prev) => ({
+                        ...prev,
+                        values: { ...prev.values, [k]: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+              ))}
+              <div className="field">
+                <label className="field-label" htmlFor="sl-edit-note">
+                  Ringkasan Koreksi (Audit Trail)
+                </label>
+                <input
+                  id="sl-edit-note"
+                  className="dash-input"
+                  placeholder="Contoh: Koreksi nominal pajak sesuai faktur"
+                  value={editModal.note}
+                  onChange={(e) => setEditModal((prev) => ({ ...prev, note: e.target.value }))}
+                />
+              </div>
+              <div className="table-actions">
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={busyKey === `edit-${editModal.row.id}`}
+                >
+                  {busyKey === `edit-${editModal.row.id}` ? 'Menyimpan...' : 'Simpan Koreksi'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setEditModal(null)}
+                >
+                  Batal
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {revModal && (
+        <div
+          className="quick-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Riwayat Revisi Sub-Ledger"
+        >
+          <div className="quick-modal-card" style={{ maxWidth: 680 }}>
+            <div className="dash-card-head" style={{ marginBottom: 12 }}>
+              <h3 className="dash-card-title" style={{ fontSize: 16 }}>
+                Riwayat Revisi —{' '}
+                <code className="mono-chip">{labelForSubledgerRow(activeSubtab, revModal.row)}</code>
+              </h3>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setRevModal(null)}
+              >
+                Tutup
+              </button>
+            </div>
+            {revModal.loading && <div className="empty-state">Memuat riwayat revisi...</div>}
+            {revModal.error && (
+              <div className="alert alert-error" role="alert">
+                {revModal.error}
+              </div>
+            )}
+            {!revModal.loading && !revModal.error && revModal.items.length === 0 && (
+              <div className="empty-state">Belum ada riwayat revisi atau koreksi.</div>
+            )}
+            {!revModal.loading && revModal.items.length > 0 && (
+              <div className="table-wrap" style={{ maxHeight: 380, overflowY: 'auto' }}>
+                <table className="dash-table">
+                  <thead>
+                    <tr>
+                      <th>Versi / Aksi</th>
+                      <th>Aktor</th>
+                      <th>Status</th>
+                      <th>Perubahan / Catatan</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {revModal.items.map((rev) => (
+                      <tr key={rev.id}>
+                        <td>
+                          <strong>v{rev.version}</strong> · {displayLabel(rev.action)}
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {rev.created_at ? new Date(rev.created_at).toLocaleString('id-ID') : '-'}
+                          </div>
+                        </td>
+                        <td>
+                          <code className="mono-chip">{rev.actor_code}</code>
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {displayLabel(rev.actor_role)}
+                          </div>
+                        </td>
+                        <td style={{ fontSize: 11 }}>
+                          {rev.from_status ? displayLabel(rev.from_status) : '-'} →{' '}
+                          <strong>{rev.to_status ? displayLabel(rev.to_status) : '-'}</strong>
+                        </td>
+                        <td style={{ fontSize: 11 }}>
+                          {rev.note && <div><strong>Catatan:</strong> {rev.note}</div>}
+                          {rev.changes && Object.keys(rev.changes).length > 0 && (
+                            <ul style={{ margin: '4px 0 0', paddingLeft: 16 }}>
+                              {Object.entries(rev.changes).map(([field, diff]) => (
+                                <li key={field}>
+                                  <strong>{field}:</strong> {String(diff?.before ?? '-')} →{' '}
+                                  {String(diff?.after ?? '-')}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
