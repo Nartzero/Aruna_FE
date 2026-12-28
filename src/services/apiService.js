@@ -48,6 +48,7 @@ async function requestJson(
     response = await fetch(`${API_BASE_URL}${path}`, {
       method,
       headers,
+      credentials: 'include',
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
   } catch {
@@ -129,53 +130,93 @@ export function bootstrapCompany({
   return requestJson('/api/v1/auth/bootstrap', { method: 'POST', idToken, body })
 }
 
-export function joinCompanyByCode({
+export function normalizeOtpCode(value) {
+  return String(value ?? '').replace(/\D/g, '').slice(0, 5)
+}
+
+export function joinCompany({
   idToken,
-  accessCode,
+  companyId = '',
+  companyName = '',
   userCode = '',
   fullName = '',
 }) {
-  const body = { access_code: normalizeAccessCode(accessCode) }
+  const body = {}
+  if (companyId.trim()) body.company_id = companyId.trim()
+  if (normalizeCompanyName(companyName)) body.company_name = normalizeCompanyName(companyName)
   if (userCode.trim()) body.user_code = normalizeAccessCode(userCode)
   if (fullName.trim()) body.full_name = fullName.trim()
   return requestJson('/api/v1/members/join', { method: 'POST', idToken, body })
 }
 
-export function verifyOperatorAccess({ idToken, companyName, accessCode }) {
-  return requestJson('/api/v1/auth/operator/verify', {
+export function requestLoginOTP({ idToken, accessType = 'pengguna' }) {
+  return requestJson('/api/v1/auth/otp/request', {
     method: 'POST',
     idToken,
     body: {
-      company_name: normalizeCompanyName(companyName),
-      access_code: normalizeAccessCode(accessCode),
+      access_type: accessType,
     },
   })
 }
 
-export function verifyForgotPasswordCompany({ companyName, accessCode }) {
-  return requestJson('/api/v1/auth/forgot-password/verify', {
+export function verifyLoginOTP({
+  idToken,
+  challengeId,
+  otp,
+  accessType = 'pengguna',
+}) {
+  return requestJson('/api/v1/auth/otp/verify', {
+    method: 'POST',
+    idToken,
+    body: {
+      challenge_id: String(challengeId ?? '').trim(),
+      otp: normalizeOtpCode(otp),
+      access_type: accessType,
+    },
+  })
+}
+
+export function getAuthMe({ idToken }) {
+  return requestJson('/api/v1/auth/me', {
+    method: 'GET',
+    idToken,
+  })
+}
+
+export function getLoginOTPStatus({ idToken }) {
+  return requestJson('/api/v1/auth/otp/status', {
+    method: 'GET',
+    idToken,
+  })
+}
+
+export function logoutSession() {
+  return requestJson('/api/v1/auth/logout', {
+    method: 'POST',
+  })
+}
+
+export function requestForgotPasswordOTP({ email }) {
+  return requestJson('/api/v1/auth/forgot-password/otp/request', {
     method: 'POST',
     body: {
-      company_name: normalizeCompanyName(companyName),
-      access_code: normalizeAccessCode(accessCode),
+      email: email.trim().toLowerCase(),
     },
   })
 }
 
 export function resetForgotPassword({
-  resetToken,
-  companyName,
-  accessCode,
+  challengeId,
   email,
+  otp,
   newPassword,
 }) {
   return requestJson('/api/v1/auth/forgot-password/reset', {
     method: 'POST',
     body: {
-      reset_token: resetToken.trim(),
-      company_name: normalizeCompanyName(companyName),
-      access_code: normalizeAccessCode(accessCode),
+      challenge_id: String(challengeId ?? '').trim(),
       email: email.trim().toLowerCase(),
+      otp: normalizeOtpCode(otp),
       new_password: newPassword,
     },
   })

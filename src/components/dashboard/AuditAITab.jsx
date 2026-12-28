@@ -30,6 +30,7 @@ export default function AuditAITab({ idToken }) {
   const [selectedRunId, setSelectedRunId] = useState('')
   const [loading, setLoading] = useState(false)
   const [running, setRunning] = useState(false)
+  const [updatingFindingId, setUpdatingFindingId] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -93,15 +94,18 @@ export default function AuditAITab({ idToken }) {
   }
 
   async function handleUpdateFinding(findingId, nextStatus) {
+    if (updatingFindingId) return
     const note = window.prompt(`Catatan reviewer untuk status "${nextStatus}":`, '') ?? ''
     setError('')
     setNotice('')
+    setUpdatingFindingId(findingId)
     const res = await updateAuditFinding({
       idToken,
       findingId,
       status: nextStatus,
       reviewerNote: note,
     })
+    setUpdatingFindingId('')
     if (!res.ok) {
       setError(res.error)
       return
@@ -328,6 +332,7 @@ export default function AuditAITab({ idToken }) {
                         <button
                           type="button"
                           className="btn btn-outline btn-sm"
+                          disabled={updatingFindingId === f.id}
                           onClick={() => handleUpdateFinding(f.id, 'acknowledged')}
                         >
                           Ack
@@ -335,6 +340,7 @@ export default function AuditAITab({ idToken }) {
                         <button
                           type="button"
                           className="btn btn-success btn-sm"
+                          disabled={updatingFindingId === f.id}
                           onClick={() => handleUpdateFinding(f.id, 'resolved')}
                         >
                           Resolve
@@ -342,6 +348,7 @@ export default function AuditAITab({ idToken }) {
                         <button
                           type="button"
                           className="btn btn-outline btn-sm"
+                          disabled={updatingFindingId === f.id}
                           onClick={() => handleUpdateFinding(f.id, 'false_positive')}
                         >
                           False+
