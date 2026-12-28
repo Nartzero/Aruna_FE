@@ -173,10 +173,10 @@ export const NAV_ITEMS = [
   {
     id: 'members',
     group: 'admin',
-    label: 'Anggota & Rotasi Kode',
+    label: 'Manajemen Anggota',
     tab: 'members',
-    title: 'Anggota & Rotasi Kode',
-    sub: 'Manajemen anggota, permintaan ubah nama, dan rotasi kode perusahaan.',
+    title: 'Manajemen Anggota',
+    sub: 'Setujui anggota baru, atur peran dasar (global), permintaan ubah nama, dan cabut akses.',
     modes: ['lean', 'growth', 'enterprise'],
   },
   {

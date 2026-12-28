@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { joinCompanyByCode, normalizeAccessCode } from '../services/apiService'
+import { getAuthMe } from '../services/apiService'
 import { refreshCurrentIdToken } from '../services/authService'
 import { copyText } from '../utils/clipboard'
 import { getMemberStatus } from '../utils/rbac'
@@ -24,11 +24,6 @@ export default function LobbyView({
     session.user?.email ||
     'Pengguna'
   const email = session.user?.email || session.member?.email || '-'
-  const maskedCode = session.companyCode
-    ? `${session.companyCode.slice(0, 6)}${'•'.repeat(
-        Math.max(0, session.companyCode.length - 6),
-      )}`
-    : '-'
 
   async function handleCopyEmail() {
     if (!email || email === '-') return
@@ -40,21 +35,14 @@ export default function LobbyView({
   }
 
   async function handleCheckStatus() {
-    const cleanCode = normalizeAccessCode(session.companyCode)
-    if (!cleanCode) {
-      setError('Kode perusahaan tidak tersedia di sesi ini. Silakan keluar dan masuk kembali.')
-      return
-    }
-
     setChecking(true)
     setError('')
     setNotice('')
 
     try {
       const refreshed = await refreshCurrentIdToken()
-      const res = await joinCompanyByCode({
+      const res = await getAuthMe({
         idToken: refreshed.idToken,
-        accessCode: cleanCode,
       })
 
       if (!res.ok) {
@@ -62,14 +50,15 @@ export default function LobbyView({
         return
       }
 
-      const nextMember = res.data ?? null
+      const nextMember = res.data?.member ?? null
       if (nextMember?.status === 'active') {
         onSessionConfirmed?.({
           ...session,
           user: refreshed.user,
-          profile: refreshed.profile || session.profile,
+          profile: res.data?.user || refreshed.profile || session.profile,
           idToken: refreshed.idToken,
           member: nextMember,
+          companyName: res.data?.company?.name || session.companyName,
           backendStatus: 'verified',
           backendMessage: '',
         })
@@ -159,20 +148,6 @@ export default function LobbyView({
             <span className="session-label">Status Akun</span>
             <span className="session-value">{status}</span>
           </div>
-          <div className="session-row">
-            <span className="session-label">Kode Perusahaan</span>
-            <span className="session-value">
-              <code className="mono-chip">{maskedCode}</code>
-            </span>
-          </div>
-          {session.member?.company_id && (
-            <div className="session-row">
-              <span className="session-label">ID Perusahaan</span>
-              <span className="session-value">
-                <code className="mono-chip">{session.member.company_id}</code>
-              </span>
-            </div>
-          )}
           {session.member?.user_code && (
             <div className="session-row">
               <span className="session-label">Kode Pengguna</span>
@@ -191,8 +166,8 @@ export default function LobbyView({
             </li>
             <li>
               Operator/Admin akan menyetujui akun Anda melalui menu{' '}
-              <strong>Anggota & Kode</strong> sekaligus menentukan peran
-              (Supervisor / Staff) dan scope operasional.
+              <strong>Manajemen Anggota</strong> sekaligus menentukan peran
+              dasar (global). Akses detail per divisi diatur melalui Delegasi RBAC.
             </li>
             <li>
               Klik tombol <strong>Cek Status Konfirmasi</strong> di bawah untuk
