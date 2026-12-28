@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { canAccessNavItem } from '../../utils/rbac'
+import { useEffect, useState } from 'react'
+import { listJournals } from '../../services/apiService'
+import { canAccessNavItem, filterApprovedPosted } from '../../utils/rbac'
 import FinancialReports from './FinancialReports'
 
 const PRODUCTS = [
@@ -20,7 +21,21 @@ const tier = (mode) => mode === 'enterprise' ? 2 : mode === 'growth' ? 1 : 0
 
 export default function FinanceOverview({ session, operatingMode, onNavigate, initialView = 'insight' }) {
   const [view, setView] = useState(initialView)
+  const [postedJournalCount, setPostedJournalCount] = useState(null)
   const level = tier(operatingMode)
+
+  useEffect(() => {
+    let active = true
+    if (!session?.idToken) return undefined
+    listJournals(session.idToken).then((res) => {
+      if (!active || !res?.ok) return
+      const approved = filterApprovedPosted(Array.isArray(res.data) ? res.data : [])
+      setPostedJournalCount(approved.length)
+    })
+    return () => {
+      active = false
+    }
+  }, [session?.idToken])
   return <div className="finance-view">
     <div className="finance-intro">
       <div><div className="finance-eyebrow">ARUNA FINANCE</div>
@@ -40,8 +55,18 @@ export default function FinanceOverview({ session, operatingMode, onNavigate, in
         </article>
       })}</div>
     </section> : (
-      <section className="finance-panel"><div className="finance-panel-head"><div><h3>Business Insight</h3><p>Analisis kinerja perusahaan.</p></div></div>
-        <p>Insight akan muncul setelah data aktual tersedia.</p>
+      <section className="finance-panel"><div className="finance-panel-head"><div><h3>Business Insight</h3><p>Analisis kinerja perusahaan (hanya data berstatus <strong>approved_posted</strong>).</p></div></div>
+        <div className="dash-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginTop: 12 }}>
+          <div className="dash-card" style={{ padding: 14 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Jurnal Resmi (Approved &amp; Posted)</div>
+            <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>
+              {postedJournalCount === null ? '—' : postedJournalCount}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+              Draft, menunggu review Supervisor, dan menunggu ACC Admin dikecualikan dari KPI resmi.
+            </div>
+          </div>
+        </div>
       </section>
     )}
   </div>

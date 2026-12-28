@@ -31,8 +31,11 @@ import SearchableSelect from '../common/SearchableSelect'
 const STATUS_BADGE = {
   draft: 'badge-info',
   pending_review: 'badge-warning',
+  pending_supervisor_approval: 'badge-warning',
+  pending_admin_approval: 'badge-warning',
   posted: 'badge-success',
-  rejected: 'badge-warning',
+  approved_posted: 'badge-success',
+  rejected: 'badge-error',
   needs_revision: 'badge-warning',
   reversed: 'badge-info',
 }
@@ -52,7 +55,7 @@ function minorToDecimalInput(value) {
 
 function isNeedsRevisionStatus(status) {
   const s = String(status || '').trim().toLowerCase()
-  return s === 'rejected' || s === 'needs_revision'
+  return s === 'needs_revision'
 }
 
 function getReviewNote(journal) {
@@ -60,7 +63,12 @@ function getReviewNote(journal) {
 }
 
 function getStatusLabel(status) {
-  if (isNeedsRevisionStatus(status)) return 'Perlu Revisi'
+  const s = String(status || '').trim().toLowerCase()
+  if (s === 'pending_supervisor_approval' || s === 'pending_review') return 'Menunggu ACC Supervisor'
+  if (s === 'pending_admin_approval') return 'Menunggu ACC Admin'
+  if (s === 'approved_posted' || s === 'posted') return 'Approved & Posted'
+  if (s === 'needs_revision') return 'Perlu Revisi'
+  if (s === 'rejected') return 'Ditolak Admin'
   return displayLabel(status)
 }
 

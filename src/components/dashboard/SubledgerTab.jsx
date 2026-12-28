@@ -241,7 +241,7 @@ export default function SubledgerTab({ idToken, session }) {
   const activeTabMeta = allowedTabs.find((t) => t.id === subtab) ?? allowedTabs[0] ?? null
   const activeSubtab = activeTabMeta?.id ?? defaultSubtab
   const canWrite = Boolean(activeTabMeta?.canWrite)
-  const canCreate = canWrite
+  const canCreate = Boolean(activeTabMeta?.canCreate ?? activeTabMeta?.canWrite)
   const isReadOnlyTab = !canWrite
 
   const [partyForm, setPartyForm] = useState(() => {
@@ -414,7 +414,11 @@ export default function SubledgerTab({ idToken, session }) {
   )
 
   const pendingSupervisorQueueCount = useMemo(
-    () => rows.filter((r) => normalizeWorkflowStatus(r) === 'pending_supervisor_review').length,
+    () =>
+      rows.filter((r) => {
+        const s = normalizeWorkflowStatus(r)
+        return s === 'pending_supervisor_review' || s === 'pending_supervisor_approval'
+      }).length,
     [rows],
   )
 
@@ -644,7 +648,7 @@ export default function SubledgerTab({ idToken, session }) {
   }
 
   function renderWorkflowActions(row) {
-    const act = getSubledgerWorkflowActions(session, row)
+    const act = getSubledgerWorkflowActions(session, row, { tabCanWrite: canWrite })
     return (
       <div className="table-actions" style={{ flexWrap: 'wrap' }}>
         {act.canEdit && (
@@ -740,15 +744,6 @@ export default function SubledgerTab({ idToken, session }) {
         )}
       </div>
     )
-  }
-
-  function openProposalModal(row, action) {
-    setProposalModal({ row, action })
-    setProposalReason('')
-    setProposalError('')
-    if (activeSubtab === 'documents') setProposalLabel(row.doc_number || '')
-    else if (activeSubtab === 'payments') setProposalLabel(row.reference || row.payment_number || '')
-    else setProposalLabel(row.name || '')
   }
 
   async function handleSubmitProposal(event) {
