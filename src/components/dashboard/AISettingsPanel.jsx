@@ -42,6 +42,7 @@ export default function AISettingsPanel({ idToken, operatingMode = 'lean', healt
   const [savingRules, setSavingRules] = useState(false)
 
   const loadSettings = useCallback(async () => {
+    if (!idToken || isLeanMode) return
     setLoading(true)
     setError('')
     const res = await getAISettings(idToken)
@@ -54,7 +55,7 @@ export default function AISettingsPanel({ idToken, operatingMode = 'lean', healt
     setSettings(data)
     setQuestionnaire(data.questionnaire || {})
     setCustomDescription(data.custom_description || '')
-  }, [idToken])
+  }, [idToken, isLeanMode])
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -303,7 +304,7 @@ export default function AISettingsPanel({ idToken, operatingMode = 'lean', healt
               disabled={savingRules}
             />
             <span className="field-hint">
-              Terisi {answeredCount}/10 kuisioner Â· Deskripsi minimal 20 karakter.
+              Terisi {answeredCount}/10 kuisioner · Deskripsi minimal 20 karakter.
             </span>
           </div>
 

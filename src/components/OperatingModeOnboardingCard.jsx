@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { switchOperatingMode } from '../services/apiService'
+import { copyText } from '../utils/clipboard'
 import { saveCompanyMode } from '../utils/rbac'
 
 const MODE_OPTIONS = [
@@ -55,12 +56,10 @@ export default function OperatingModeOnboardingCard({
 
   async function handleCopy(field, value) {
     if (!value) return
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopiedField(field)
+    const ok = await copyText(value)
+    setCopiedField(ok ? field : '')
+    if (ok) {
       window.setTimeout(() => setCopiedField(''), 2000)
-    } catch {
-      setCopiedField('')
     }
   }
 
@@ -113,6 +112,7 @@ export default function OperatingModeOnboardingCard({
       >
         <div className="brand-header">
           <span className="brand-mark" aria-hidden="true">
+            <img className="brand-logo" src="/aruna-logo.png" alt="" />
             aruna
           </span>
           <h1 id="onboarding-mode-title" className="auth-title role-title">

@@ -18,17 +18,17 @@ const PRODUCTS = [
 ]
 const tier = (mode) => mode === 'enterprise' ? 2 : mode === 'growth' ? 1 : 0
 
-export default function FinanceOverview({ session, operatingMode, onNavigate, initialView = 'overview' }) {
+export default function FinanceOverview({ session, operatingMode, onNavigate, initialView = 'insight' }) {
   const [view, setView] = useState(initialView)
   const level = tier(operatingMode)
   return <div className="finance-view">
     <div className="finance-intro">
       <div><div className="finance-eyebrow">ARUNA FINANCE</div>
         <h2>Dashboard keuangan</h2>
-        <p>Ringkasan kinerja dan wawasan bisnis perusahaan.</p></div>
+        <p>Kinerja dan wawasan bisnis perusahaan.</p></div>
     </div>
     <div className="finance-tabs" aria-label="Tampilan dashboard">
-      {[['overview','Ringkasan'], ['insight','Business Insight'], ['products','Produk Keuangan'], ['reports','Laporan']].map(([id, label]) =>
+      {[['insight','Business Insight'], ['products','Produk Keuangan'], ['reports','Laporan']].map(([id, label]) =>
         <button key={id} className={view === id ? 'selected' : ''} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}
     </div>
     {view === 'reports' ? <FinancialReports /> : view === 'products' ? <section className="finance-panel">
@@ -39,21 +39,10 @@ export default function FinanceOverview({ session, operatingMode, onNavigate, in
           {available ? <button className="finance-link" onClick={() => onNavigate(target)}>Buka modul</button> : <span className="finance-muted">Belum tersedia untuk akun ini</span>}
         </article>
       })}</div>
-    </section> : <>
-      {view === 'overview' && <>
-        <div className="finance-kpis">{['Pendapatan', 'Laba bersih', 'Saldo kas', 'Piutang usaha'].map(label =>
-          <article className="finance-panel" key={label}>
-            <span className="finance-muted">{label}</span><strong>--</strong><small>Data aktual belum tersedia</small>
-          </article>)}</div>
-        <div className="finance-charts">
-          <section className="finance-panel"><h3>Pendapatan & beban</h3><div className="finance-empty">Grafik tersedia setelah data laporan terhubung.</div></section>
-          <section className="finance-panel"><h3>Komposisi laba</h3><div className="finance-empty">Belum ada data.</div></section>
-        </div>
-      </>}
-      <section className="finance-panel"><div className="finance-panel-head"><div><h3>Business Insight</h3><p>Analisis kinerja perusahaan.</p></div>
-        {view !== 'insight' && <button className="finance-link" onClick={() => setView('insight')}>Lihat semua</button>}</div>
+    </section> : (
+      <section className="finance-panel"><div className="finance-panel-head"><div><h3>Business Insight</h3><p>Analisis kinerja perusahaan.</p></div></div>
         <p>Insight akan muncul setelah data aktual tersedia.</p>
       </section>
-    </>}
+    )}
   </div>
 }

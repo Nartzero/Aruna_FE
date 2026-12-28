@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { joinCompanyByCode } from '../services/apiService'
+import { joinCompanyByCode, normalizeAccessCode } from '../services/apiService'
 import { refreshCurrentIdToken } from '../services/authService'
+import { copyText } from '../utils/clipboard'
 import { getMemberStatus } from '../utils/rbac'
 
 export default function LobbyView({
@@ -31,17 +32,16 @@ export default function LobbyView({
 
   async function handleCopyEmail() {
     if (!email || email === '-') return
-    try {
-      await navigator.clipboard.writeText(email)
-      setCopiedEmail(true)
+    const ok = await copyText(email)
+    setCopiedEmail(ok)
+    if (ok) {
       window.setTimeout(() => setCopiedEmail(false), 1800)
-    } catch {
-      setCopiedEmail(false)
     }
   }
 
   async function handleCheckStatus() {
-    if (!session.companyCode) {
+    const cleanCode = normalizeAccessCode(session.companyCode)
+    if (!cleanCode) {
       setError('Kode perusahaan tidak tersedia di sesi ini. Silakan keluar dan masuk kembali.')
       return
     }
@@ -54,7 +54,7 @@ export default function LobbyView({
       const refreshed = await refreshCurrentIdToken()
       const res = await joinCompanyByCode({
         idToken: refreshed.idToken,
-        accessCode: session.companyCode,
+        accessCode: cleanCode,
       })
 
       if (!res.ok) {
@@ -105,6 +105,7 @@ export default function LobbyView({
       <section className="auth-card lobby-card" aria-labelledby="lobby-title">
         <div className="brand-header brand-header-compact">
           <span className="brand-mark" aria-hidden="true">
+            <img className="brand-logo" src="/aruna-logo.png" alt="" />
             aruna · Menu Lobi
           </span>
           <h1 id="lobby-title" className="auth-title role-title">
