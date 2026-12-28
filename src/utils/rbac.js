@@ -426,21 +426,23 @@ export function getAccessibleSubledgerTabs(session) {
     scopes.includes('assets') ||
     division === 'operations_assets' ||
     perms.some((p) => p.startsWith('operations_assets:'))
-  const isViewer = !isDelegationExpired(session) && getRoleScope(session) === 'viewer'
+  const expired = isDelegationExpired(session)
+  const isViewer = getRoleScope(session) === 'viewer'
+  const canStaffWrite = !expired && !isViewer
   const hasAnyOperationalScope = canSales || canProc || canTreasury || canAssets
 
   if (canSales || canProc) {
-    tabs.push({ id: 'documents', label: 'Dokumen AR/AP', canWrite: !isViewer })
+    tabs.push({ id: 'documents', label: 'Dokumen AR/AP', canWrite: canStaffWrite })
   }
   if (canTreasury) {
-    tabs.push({ id: 'payments', label: 'Pembayaran', canWrite: !isViewer })
+    tabs.push({ id: 'payments', label: 'Pembayaran', canWrite: canStaffWrite })
   }
   if (hasAnyOperationalScope) {
-    // Staff dengan scope sales/procurement/treasury/assets dapat membuat data pihak baru.
-    tabs.push({ id: 'parties', label: 'Pihak (Parties)', canWrite: !isViewer && (canSales || canProc) })
+    // Staff dengan scope sales/procurement dapat membuat data pihak baru.
+    tabs.push({ id: 'parties', label: 'Pihak (Parties)', canWrite: canStaffWrite && (canSales || canProc) })
   }
   if (canAssets) {
-    tabs.push({ id: 'assets', label: 'Aset Tetap', canWrite: !isViewer })
+    tabs.push({ id: 'assets', label: 'Aset Tetap', canWrite: canStaffWrite })
   }
   return tabs
 }
