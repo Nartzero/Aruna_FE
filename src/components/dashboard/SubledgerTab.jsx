@@ -36,6 +36,7 @@ import {
   getAllowedDocTypes,
   getEffectiveRole,
   getSubledgerWorkflowActions,
+  needsMakerUpgrade,
   normalizeWorkflowStatus,
 } from '../../utils/rbac'
 import { isValidUuid, pickMatchingOpenPeriod } from '../../utils/uuid'
@@ -1065,6 +1066,14 @@ export default function SubledgerTab({ idToken, session }) {
           )}
         </div>
       </div>
+
+      {isReadOnlyTab && needsMakerUpgrade(session) && (
+        <div className="alert alert-warning" role="status" style={{ marginBottom: 8 }}>
+          Akses dibatasi oleh delegasi RBAC <strong>role_scope: viewer</strong>. Hubungi Admin/Owner
+          untuk meng-upgrade peran ke <strong>maker</strong> atau <strong>editor</strong> di menu
+          Delegasi RBAC agar dapat membuat atau mengedit data.
+        </div>
+      )}
 
       <div className="subtabs" role="tablist">
         {allowedTabs.map((t) => (

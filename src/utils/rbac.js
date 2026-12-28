@@ -392,6 +392,23 @@ export const SUBLEDGER_TAB_SCOPES = {
  * - Staff: hanya tab sesuai scope operasional (sales, procurement, treasury, assets).
  *   Tab Pihak (Parties) tetap terlihat RO bagi Staff treasury/assets untuk kebutuhan lookup.
  */
+/**
+ * Menentukan apakah `role_scope: "viewer"` merupakan delegasi RBAC ketat eksplisit
+ * (memiliki `role_id` atau `permissions`), bukan default legacy pada akun Staff
+ * dengan `scopes` operasional seperti `["sales"]`.
+ */
+export function isStrictViewerDelegation(session) {
+  if (getRoleScope(session) !== 'viewer') return false
+  const member = session?.member
+  const hasRoleId = Boolean(String(member?.role_id || '').trim())
+  const hasPerms = Array.isArray(member?.permissions) && member.permissions.length > 0
+  return hasRoleId || hasPerms
+}
+
+export function needsMakerUpgrade(session) {
+  return isStrictViewerDelegation(session)
+}
+
 export function getAccessibleSubledgerTabs(session) {
   const role = getEffectiveRole(session)
   if (role === 'pending' || role === 'executive') return []
@@ -407,7 +424,7 @@ export function getAccessibleSubledgerTabs(session) {
 
   if (role === 'supervisor') {
     const expired = isDelegationExpired(session)
-    const isViewer = getRoleScope(session) === 'viewer'
+    const isViewer = isStrictViewerDelegation(session)
     const isInactive = getMemberStatus(session) !== 'active'
     const canSupervisorWrite = !expired && !isViewer && !isInactive
     return [
@@ -441,7 +458,7 @@ export function getAccessibleSubledgerTabs(session) {
     division === 'operations_assets' ||
     perms.some((p) => p.startsWith('operations_assets:'))
   const expired = isDelegationExpired(session)
-  const isViewer = getRoleScope(session) === 'viewer'
+  const isViewer = isStrictViewerDelegation(session)
   const isInactive = getMemberStatus(session) !== 'active'
   const canStaffWrite = !expired && !isViewer && !isInactive
   const hasAnyOperationalScope = canSales || canProc || canTreasury || canAssets
@@ -501,7 +518,7 @@ export function getJournalPermissions(session) {
   const roleScope = getRoleScope(session)
   const expired = isDelegationExpired(session)
   const isInactive = getMemberStatus(session) !== 'active'
-  const isViewer = !expired && roleScope === 'viewer'
+  const isViewer = !expired && isStrictViewerDelegation(session)
   const isChecker = !expired && roleScope === 'checker'
   const activeStaff = role === 'staff' && !isInactive && !expired && !isViewer && !isChecker
   const activeSupervisor = role === 'supervisor' && !isInactive && !expired && !isViewer

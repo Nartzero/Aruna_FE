@@ -4,7 +4,9 @@ import {
   canWriteSubledgerTab,
   filterApprovedPosted,
   getAccessibleSubledgerTabs,
+  getJournalPermissions,
   getSubledgerWorkflowActions,
+  isStrictViewerDelegation,
 } from './rbac.js'
 
 function makeSession({ role, scopes = [], role_scope, user_code = 'U-1', status = 'active' }) {
@@ -101,6 +103,59 @@ test('Admin sees all 4 tabs with full write/create permission', () => {
     assert.equal(tab.canWrite, true)
     assert.equal(tab.canCreate, true)
   }
+})
+
+test('Staff sales with legacy role_scope viewer (no delegation role_id) retains write access like maker', () => {
+  const legacyViewerSession = {
+    companyId: 'comp-1',
+    userCode: 'SLS-LEGACY',
+    member: {
+      company_id: 'comp-1',
+      role: 'staff',
+      scopes: ['sales'],
+      role_scope: 'viewer',
+      status: 'active',
+      user_code: 'SLS-LEGACY',
+    },
+  }
+  const makerSession = makeSession({
+    role: 'staff',
+    scopes: ['sales'],
+    role_scope: 'maker',
+    user_code: 'SLS-MAKER',
+  })
+
+  for (const s of [legacyViewerSession, makerSession]) {
+    const tabs = getAccessibleSubledgerTabs(s)
+    assert.equal(isStrictViewerDelegation(s), false)
+    assert.equal(tabs.find((t) => t.id === 'documents')?.canCreate, true)
+    assert.equal(tabs.find((t) => t.id === 'documents')?.canWrite, true)
+    assert.equal(tabs.find((t) => t.id === 'parties')?.canCreate, true)
+    assert.equal(tabs.find((t) => t.id === 'parties')?.canWrite, true)
+    assert.equal(getJournalPermissions(s).canCreate, true)
+  }
+})
+
+test('Staff sales with explicit strict viewer delegation (role_id set) stays Read-Only', () => {
+  const strictViewerSession = {
+    companyId: 'comp-1',
+    userCode: 'SLS-VIEW',
+    member: {
+      company_id: 'comp-1',
+      role: 'staff',
+      scopes: ['sales'],
+      role_scope: 'viewer',
+      role_id: 'preset-viewer',
+      status: 'active',
+      user_code: 'SLS-VIEW',
+    },
+  }
+  const tabs = getAccessibleSubledgerTabs(strictViewerSession)
+  assert.equal(isStrictViewerDelegation(strictViewerSession), true)
+  assert.equal(tabs.find((t) => t.id === 'documents')?.canCreate, false)
+  assert.equal(tabs.find((t) => t.id === 'documents')?.canWrite, false)
+  assert.equal(tabs.find((t) => t.id === 'parties')?.canWrite, false)
+  assert.equal(getJournalPermissions(strictViewerSession).canCreate, false)
 })
 
 test('Dashboard/KPI filterApprovedPosted includes only approved_posted or legacy posted records', () => {
