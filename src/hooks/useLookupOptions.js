@@ -2,14 +2,24 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { listAccounts, listParties, listPeriods } from '../services/apiService'
 import { formatDateID } from '../utils/money'
 
+const PERIOD_TYPE_LABELS = {
+  ANNUAL: 'Tahunan',
+  MONTHLY: 'Bulanan',
+  SUB_PERIOD: 'Sub-Periode',
+}
+
 export function formatPeriodOptions(periods = []) {
-  return periods.map((p) => ({
-    value: p.id,
-    label: `${p.name} (${formatDateID(p.start_date)} – ${formatDateID(p.end_date)})`,
-    badge: p.status,
-    keywords: `${p.name} ${p.start_date} ${p.end_date} ${p.status}`,
-    raw: p,
-  }))
+  return periods.map((p) => {
+    const pt = String(p.period_type || 'MONTHLY').toUpperCase()
+    const ptLabel = PERIOD_TYPE_LABELS[pt] || pt
+    return {
+      value: p.id,
+      label: `[${ptLabel}] ${p.name} (${formatDateID(p.start_date)} – ${formatDateID(p.end_date)})`,
+      badge: p.status,
+      keywords: `${p.name} ${pt} ${ptLabel} ${p.start_date} ${p.end_date} ${p.status}`,
+      raw: p,
+    }
+  })
 }
 
 export function formatAccountOptions(accounts = [], preferredTypes = []) {

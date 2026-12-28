@@ -653,6 +653,21 @@ export function createPeriod({ idToken, payload }) {
   })
 }
 
+export function updatePeriod({ idToken, periodId, payload }) {
+  return requestJson(`/api/v1/periods/${encodeURIComponent(periodId)}`, {
+    method: 'PATCH',
+    idToken,
+    body: payload,
+  })
+}
+
+export function deletePeriod({ idToken, periodId }) {
+  return requestJson(`/api/v1/periods/${encodeURIComponent(periodId)}`, {
+    method: 'DELETE',
+    idToken,
+  })
+}
+
 export function listAccounts({ idToken, accountType = '', isActive = true }) {
   return requestJson(
     `/api/v1/accounts${buildQuery({
