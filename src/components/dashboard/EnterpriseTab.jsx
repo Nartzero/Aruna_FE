@@ -322,22 +322,6 @@ export default function EnterpriseTab({
   const isAdmin = role === 'admin'
   const isExecutive = role === 'executive'
   const companyId = session?.companyId || session?.member?.company_id || ''
-  const activeUid = String(session?.user?.uid || session?.member?.firebase_uid || '').trim()
-  const activeEmail = String(session?.user?.email || session?.member?.email || '')
-    .trim()
-    .toLowerCase()
-
-  function isSelfSodBlocked(req) {
-    const reqUid = String(req?.requested_by_uid || '').trim()
-    const reqEmail = String(req?.requested_by_email || '').trim().toLowerCase()
-    const tgtUid = String(req?.target_uid || '').trim()
-    const tgtEmail = String(req?.target_email || '').trim().toLowerCase()
-    const sameReqId = Boolean(activeUid && reqUid && activeUid === reqUid)
-    const sameReqEmail = Boolean(activeEmail && reqEmail && activeEmail === reqEmail)
-    const sameTgtId = Boolean(activeUid && tgtUid && activeUid === tgtUid)
-    const sameTgtEmail = Boolean(activeEmail && tgtEmail && activeEmail === tgtEmail)
-    return sameReqId || sameReqEmail || sameTgtId || sameTgtEmail
-  }
 
   const { periods, loadingLookups } = useLookupOptions(idToken, { needPeriods: true })
   const periodOptions = useMemo(() => formatPeriodOptions(periods), [periods])
@@ -734,23 +718,11 @@ export default function EnterpriseTab({
     }
     if (busyAction) return
     setBusyAction('rbac-submit')
-    const targetUid = reqTargetUid.trim()
-    const selectedMember = members.find(
-      (m) => (m.firebase_uid || m.uid || '') === targetUid,
-    )
-    const targetEmail = String(
-      selectedMember?.email ||
-        (targetUid && targetUid === session?.user?.uid ? session?.user?.email : '') ||
-        '',
-    )
-      .trim()
-      .toLowerCase()
     const res = await submitRBACRequest({
       idToken,
       payload: {
         division: reqDivision,
-        target_uid: targetUid,
-        target_email: targetEmail,
+        target_uid: reqTargetUid.trim(),
         old_role_scope: reqOldRoleScope,
         new_role_scope: reqRoleScope,
         new_permissions: validPerms,
@@ -1499,34 +1471,24 @@ export default function EnterpriseTab({
                         </td>
                         <td>
                           {isAdmin && r.status === 'PENDING_APPROVAL' ? (
-                            isSelfSodBlocked(r) ? (
-                              <span
-                                className="status-badge badge-warning"
-                                style={{ marginTop: 0, fontSize: 11 }}
-                                title="Kebijakan Segregation of Duties (SoD) melarang Anda menyetujui pengajuan atau akun Anda sendiri."
+                            <div className="table-actions">
+                              <button
+                                type="button"
+                                className="btn btn-success btn-sm"
+                                disabled={busyAction === `rbac-review-${r.id}`}
+                                onClick={() => void handleReviewRbac(r.id, true)}
                               >
-                                Menunggu Admin Lain (SoD)
-                              </span>
-                            ) : (
-                              <div className="table-actions">
-                                <button
-                                  type="button"
-                                  className="btn btn-success btn-sm"
-                                  disabled={busyAction === `rbac-review-${r.id}`}
-                                  onClick={() => void handleReviewRbac(r.id, true)}
-                                >
-                                  Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-danger btn-sm"
-                                  disabled={busyAction === `rbac-review-${r.id}`}
-                                  onClick={() => void handleReviewRbac(r.id, false)}
-                                >
-                                  Reject
-                                </button>
-                              </div>
-                            )
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                disabled={busyAction === `rbac-review-${r.id}`}
+                                onClick={() => void handleReviewRbac(r.id, false)}
+                              >
+                                Reject
+                              </button>
+                            </div>
                           ) : (
                             <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>
                               -

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { listAccounts, listParties, listPeriods } from '../services/apiService'
 import { formatDateID } from '../utils/money'
 
@@ -67,35 +67,42 @@ export function useLookupOptions(
   const [accounts, setAccounts] = useState([])
   const [parties, setParties] = useState([])
   const [loading, setLoading] = useState(false)
+  const hasToken = Boolean(idToken)
+  const idTokenRef = useRef(idToken)
+
+  useEffect(() => {
+    idTokenRef.current = idToken
+  }, [idToken])
 
   const reload = useCallback(async () => {
-    if (!idToken) return
+    const token = idTokenRef.current
+    if (!hasToken || !token) return
     setLoading(true)
     const tasks = []
     if (needPeriods) {
       tasks.push(
-        listPeriods({ idToken, status: periodStatus }).then((r) => {
+        listPeriods({ idToken: token, status: periodStatus }).then((r) => {
           if (r.ok && Array.isArray(r.data)) setPeriods(r.data)
         }),
       )
     }
     if (needAccounts) {
       tasks.push(
-        listAccounts({ idToken }).then((r) => {
+        listAccounts({ idToken: token }).then((r) => {
           if (r.ok && Array.isArray(r.data)) setAccounts(r.data)
         }),
       )
     }
     if (needParties) {
       tasks.push(
-        listParties({ idToken }).then((r) => {
+        listParties({ idToken: token }).then((r) => {
           if (r.ok && Array.isArray(r.data)) setParties(r.data)
         }),
       )
     }
     await Promise.all(tasks)
     setLoading(false)
-  }, [idToken, needPeriods, periodStatus, needAccounts, needParties])
+  }, [hasToken, needPeriods, periodStatus, needAccounts, needParties])
 
   useEffect(() => {
     const tid = window.setTimeout(() => {

@@ -140,30 +140,28 @@ export default function App() {
     }
   }, [])
 
-  // Keep session.idToken synced when Firebase silently rotates the ID token
-  // without re-running getAuthMe, triggering OTP, or resetting form/modal state.
+  // Keep session.idToken synchronized whenever Firebase rotates tokens (including 401 retry)
+  // without re-running getAuthMe, triggering OTP, logging out, or resetting dashboard state.
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) return undefined
-    let cancelled = false
-    const unsubscribe = onIdTokenChanged(auth, async (user) => {
-      if (!user || cancelled) return
+
+    const unsubscribeToken = onIdTokenChanged(auth, async (user) => {
+      if (!user || isAuthFlowActiveRef.current) return
       try {
-        const nextToken = await user.getIdToken()
-        if (!nextToken || cancelled) return
+        const freshToken = await user.getIdToken(false)
+        if (!freshToken) return
         setSession((prev) => {
-          if (!prev || prev.user?.uid !== user.uid || prev.idToken === nextToken) {
+          if (!prev || prev.user?.uid !== user.uid || prev.idToken === freshToken) {
             return prev
           }
-          return { ...prev, idToken: nextToken }
+          return { ...prev, user, idToken: freshToken }
         })
       } catch {
-        // Abaikan error transient refresh token; biarkan request/retry yang menangani.
+        // Biarkan request retry 401 yang menangani jika refresh gagal sementara.
       }
     })
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
+
+    return () => unsubscribeToken()
   }, [])
 
   async function handleLogout() {

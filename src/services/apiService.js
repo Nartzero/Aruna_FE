@@ -6,35 +6,37 @@ export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL
 ).replace(/\/+$/, '')
 
-let inflightTokenRefresh = null
+let inFlightTokenRefreshPromise = null
 
-async function getLatestIdToken(fallbackToken = '') {
-  const currentUser = auth?.currentUser
-  if (currentUser) {
+/**
+ * Mengambil Firebase ID token terbaru dari SDK (auto-refresh bila hampir/sudah expired).
+ * Menggunakan mekanisme single-flight saat forceRefresh=true agar request paralel
+ * berbagi satu promise refresh yang sama (tidak memicu OTP atau logout).
+ */
+async function resolveLatestIdToken({ fallbackToken = '', forceRefresh = false } = {}) {
+  const user = auth?.currentUser
+  if (!user) {
+    return forceRefresh ? '' : String(fallbackToken || '').trim()
+  }
+
+  if (!forceRefresh) {
     try {
-      const fresh = await currentUser.getIdToken()
-      if (fresh) return fresh
+      const freshToken = await user.getIdToken(false)
+      return freshToken || String(fallbackToken || '').trim()
     } catch {
-      // Fallback ke token yang tersedia jika SDK sementara gagal.
+      return String(fallbackToken || '').trim()
     }
   }
-  return fallbackToken || ''
-}
 
-async function refreshIdTokenSingleFlight() {
-  const currentUser = auth?.currentUser
-  if (!currentUser) return ''
-
-  if (!inflightTokenRefresh) {
-    inflightTokenRefresh = currentUser
-      .getIdToken(true)
+  if (!inFlightTokenRefreshPromise) {
+    inFlightTokenRefreshPromise = Promise.resolve()
+      .then(() => user.getIdToken(true))
       .catch(() => '')
       .finally(() => {
-        inflightTokenRefresh = null
+        inFlightTokenRefreshPromise = null
       })
   }
-
-  return inflightTokenRefresh
+  return inFlightTokenRefreshPromise
 }
 
 export function normalizeAccessCode(value) {
@@ -61,30 +63,13 @@ function buildQuery(params = {}) {
   return qs ? `?${qs}` : ''
 }
 
-async function requestJson(
-  path,
-  {
-    method = 'GET',
-    idToken = '',
-    memberVersion = null,
-    body,
-    _retried = false,
-    _skipTokenLookup = false,
-  } = {},
-) {
-  const usesAuth = Boolean(idToken) || _skipTokenLookup
-  const effectiveToken = _skipTokenLookup
-    ? idToken
-    : usesAuth
-      ? await getLatestIdToken(idToken)
-      : ''
-
+async function executeFetch(path, { method, body, memberVersion, token }) {
   const headers = {}
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
-  if (effectiveToken) {
-    headers.Authorization = `Bearer ${effectiveToken}`
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
   }
   if (memberVersion !== null && memberVersion !== undefined && Number(memberVersion) > 0) {
     headers['X-Member-Version'] = String(memberVersion)
@@ -105,22 +90,6 @@ async function requestJson(
       networkError: true,
       data: null,
       error: `Tidak dapat terhubung ke backend (${API_BASE_URL}). Pastikan server Golang berjalan.`,
-    }
-  }
-
-  // Single-flight 401 retry: refresh Firebase ID token sekali saja untuk request paralel,
-  // lalu retry request asli maksimal 1 kali tanpa logout, redirect, atau kirim ulang OTP.
-  if (response.status === 401 && usesAuth && !_retried && auth?.currentUser) {
-    const refreshedToken = await refreshIdTokenSingleFlight()
-    if (refreshedToken) {
-      return requestJson(path, {
-        method,
-        idToken: refreshedToken,
-        memberVersion,
-        body,
-        _retried: true,
-        _skipTokenLookup: true,
-      })
     }
   }
 
@@ -150,6 +119,53 @@ async function requestJson(
     data: payload?.data ?? null,
     error: '',
   }
+}
+
+async function requestJson(
+  path,
+  {
+    method = 'GET',
+    idToken = '',
+    memberVersion = null,
+    body,
+    skipAuthRetry = false,
+  } = {},
+) {
+  const shouldAttachAuth = Boolean(idToken)
+  let tokenToUse = shouldAttachAuth
+    ? await resolveLatestIdToken({ fallbackToken: idToken, forceRefresh: false })
+    : ''
+
+  let result = await executeFetch(path, {
+    method,
+    body,
+    memberVersion,
+    token: tokenToUse,
+  })
+
+  // Single-flight 401 retry: refresh Firebase ID token sekali saja lalu retry maksimal 1x.
+  // Tidak pernah memicu OTP, logout, redirect, atau reset state form/modal.
+  if (
+    result.status === 401 &&
+    shouldAttachAuth &&
+    !skipAuthRetry &&
+    auth?.currentUser
+  ) {
+    const refreshedToken = await resolveLatestIdToken({
+      fallbackToken: '',
+      forceRefresh: true,
+    })
+    if (refreshedToken) {
+      result = await executeFetch(path, {
+        method,
+        body,
+        memberVersion,
+        token: refreshedToken,
+      })
+    }
+  }
+
+  return result
 }
 
 /* =========================
@@ -216,6 +232,7 @@ export function requestLoginOTP({ idToken, accessType = 'pengguna' }) {
   return requestJson('/api/v1/auth/otp/request', {
     method: 'POST',
     idToken,
+    skipAuthRetry: true,
     body: {
       access_type: accessType,
     },
@@ -231,6 +248,7 @@ export function verifyLoginOTP({
   return requestJson('/api/v1/auth/otp/verify', {
     method: 'POST',
     idToken,
+    skipAuthRetry: true,
     body: {
       challenge_id: String(challengeId ?? '').trim(),
       otp: normalizeOtpCode(otp),
