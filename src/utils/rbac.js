@@ -320,21 +320,37 @@ export function hasPermission(session, permission) {
   return false
 }
 
+function normalizeScopes(scopes) {
+  if (!Array.isArray(scopes)) return []
+  return scopes
+    .map((s) => String(s ?? '').trim().toLowerCase())
+    .filter((s) => ALL_SCOPES.includes(s))
+}
+
 export function getEffectiveScopes(session) {
   const role = getEffectiveRole(session)
   if (role === 'admin') return ALL_SCOPES
-  if (role === 'supervisor') return ALL_SCOPES
-  if (role === 'staff' && Array.isArray(session?.member?.scopes)) {
-    return session.member.scopes.filter((s) => ALL_SCOPES.includes(s))
+  if (role === 'supervisor') {
+    if (isDelegationExpired(session)) return []
+    const raw = normalizeScopes(session?.member?.scopes)
+    return raw.length > 0 ? raw : ALL_SCOPES
+  }
+  if (role === 'staff') {
+    return normalizeScopes(session?.member?.scopes)
   }
   return []
 }
 
 export function hasScope(session, scope) {
   const role = getEffectiveRole(session)
+  const target = String(scope ?? '').trim().toLowerCase()
   if (role === 'admin') return true
+  if (role === 'supervisor') {
+    if (isDelegationExpired(session)) return false
+    return getEffectiveScopes(session).includes(target)
+  }
   if (role !== 'staff') return false
-  return getEffectiveScopes(session).includes(scope)
+  return getEffectiveScopes(session).includes(target)
 }
 
 export function getRoleDisplayLabel(session) {
@@ -380,26 +396,24 @@ export function getAccessibleSubledgerTabs(session) {
 
   if (role === 'supervisor') {
     const expired = isDelegationExpired(session)
-    const isViewer = !expired && getRoleScope(session) === 'viewer'
-    const canWrite = !expired && !isViewer
-    const rawScopes = Array.isArray(session?.member?.scopes)
-      ? session.member.scopes.filter((s) => ALL_SCOPES.includes(s))
-      : []
-    const scopedSupervisor = rawScopes.length > 0
+    const isViewer = getRoleScope(session) === 'viewer'
+    const canSupervisorWrite = !expired && !isViewer
+    const effectiveScopes = normalizeScopes(session?.member?.scopes)
+    const scopedSupervisor = effectiveScopes.length > 0
     const tabs = []
-    if (!scopedSupervisor || rawScopes.includes('sales') || rawScopes.includes('procurement')) {
-      tabs.push({ id: 'documents', label: 'Dokumen AR/AP', canWrite })
+    if (!scopedSupervisor || effectiveScopes.includes('sales') || effectiveScopes.includes('procurement')) {
+      tabs.push({ id: 'documents', label: 'Dokumen AR/AP', canWrite: canSupervisorWrite })
     }
-    if (!scopedSupervisor || rawScopes.includes('treasury')) {
-      tabs.push({ id: 'payments', label: 'Pembayaran', canWrite })
+    if (!scopedSupervisor || effectiveScopes.includes('treasury')) {
+      tabs.push({ id: 'payments', label: 'Pembayaran', canWrite: canSupervisorWrite })
     }
-    tabs.push({
-      id: 'parties',
-      label: 'Pihak (Parties)',
-      canWrite: canWrite && (!scopedSupervisor || rawScopes.includes('sales') || rawScopes.includes('procurement')),
-    })
-    if (!scopedSupervisor || rawScopes.includes('assets')) {
-      tabs.push({ id: 'assets', label: 'Aset Tetap', canWrite })
+    if (!scopedSupervisor || effectiveScopes.includes('sales') || effectiveScopes.includes('procurement')) {
+      tabs.push({ id: 'parties', label: 'Pihak (Parties)', canWrite: canSupervisorWrite })
+    } else {
+      tabs.push({ id: 'parties', label: 'Pihak (Parties)', canWrite: false })
+    }
+    if (!scopedSupervisor || effectiveScopes.includes('assets')) {
+      tabs.push({ id: 'assets', label: 'Aset Tetap', canWrite: canSupervisorWrite })
     }
     return tabs
   }

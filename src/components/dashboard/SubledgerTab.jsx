@@ -195,6 +195,8 @@ export default function SubledgerTab({ idToken, session }) {
   const activeTabMeta = allowedTabs.find((t) => t.id === subtab) ?? allowedTabs[0] ?? null
   const activeSubtab = activeTabMeta?.id ?? defaultSubtab
   const canWrite = Boolean(activeTabMeta?.canWrite)
+  const canCreate = canWrite
+  const isReadOnlyTab = !canWrite
 
   const [partyForm, setPartyForm] = useState(() => {
     const fallback = getDefaultPartyForm()
@@ -541,7 +543,7 @@ export default function SubledgerTab({ idToken, session }) {
           >
             {loading ? 'Memuat...' : 'Muat Ulang'}
           </button>
-          {canWrite && (
+          {canCreate && (
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -549,6 +551,11 @@ export default function SubledgerTab({ idToken, session }) {
             >
               {showForm ? 'Tutup Form' : '+ Tambah Baru'}
             </button>
+          )}
+          {isReadOnlyTab && (
+            <span className="status-badge badge-info" style={{ marginTop: 0 }}>
+              Mode Read-Only
+            </span>
           )}
         </div>
       </div>
