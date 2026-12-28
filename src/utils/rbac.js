@@ -379,14 +379,29 @@ export function getAccessibleSubledgerTabs(session) {
   }
 
   if (role === 'supervisor') {
-    const isViewer = !isDelegationExpired(session) && getRoleScope(session) === 'viewer'
-    const canWrite = !isViewer
-    return [
-      { id: 'documents', label: 'Dokumen AR/AP', canWrite },
-      { id: 'payments', label: 'Pembayaran', canWrite },
-      { id: 'parties', label: 'Pihak (Parties)', canWrite },
-      { id: 'assets', label: 'Aset Tetap', canWrite },
-    ]
+    const expired = isDelegationExpired(session)
+    const isViewer = !expired && getRoleScope(session) === 'viewer'
+    const canWrite = !expired && !isViewer
+    const rawScopes = Array.isArray(session?.member?.scopes)
+      ? session.member.scopes.filter((s) => ALL_SCOPES.includes(s))
+      : []
+    const scopedSupervisor = rawScopes.length > 0
+    const tabs = []
+    if (!scopedSupervisor || rawScopes.includes('sales') || rawScopes.includes('procurement')) {
+      tabs.push({ id: 'documents', label: 'Dokumen AR/AP', canWrite })
+    }
+    if (!scopedSupervisor || rawScopes.includes('treasury')) {
+      tabs.push({ id: 'payments', label: 'Pembayaran', canWrite })
+    }
+    tabs.push({
+      id: 'parties',
+      label: 'Pihak (Parties)',
+      canWrite: canWrite && (!scopedSupervisor || rawScopes.includes('sales') || rawScopes.includes('procurement')),
+    })
+    if (!scopedSupervisor || rawScopes.includes('assets')) {
+      tabs.push({ id: 'assets', label: 'Aset Tetap', canWrite })
+    }
+    return tabs
   }
 
   // Staff: disesuaikan dengan scopes operasional awal atau division/permissions v2.0
@@ -469,16 +484,16 @@ export function getJournalPermissions(session) {
     canView: role === 'admin' || role === 'supervisor' || role === 'staff',
     canCreate:
       role === 'admin' ||
-      (role === 'supervisor' && !isViewer) ||
+      (role === 'supervisor' && !expired && !isViewer) ||
       (role === 'staff' && !isViewer && !isChecker),
     canSubmit:
       role === 'admin' ||
-      (role === 'supervisor' && !isViewer) ||
+      (role === 'supervisor' && !expired && !isViewer) ||
       (role === 'staff' && !isViewer && !isChecker),
     canApprove: role === 'admin' || role === 'supervisor' || isChecker,
     canDeleteDraft:
       role === 'admin' ||
-      (role === 'supervisor' && !isViewer) ||
+      (role === 'supervisor' && !expired && !isViewer) ||
       (role === 'staff' && !isViewer && !isChecker),
     canReverse: role === 'admin',
   }
