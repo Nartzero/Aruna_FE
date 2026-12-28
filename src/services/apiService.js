@@ -505,9 +505,24 @@ export function listJournals(idToken) {
   return requestJson('/api/v1/journals', { idToken })
 }
 
+export function getJournal({ idToken, journalId }) {
+  return requestJson(`/api/v1/journals/${encodeURIComponent(journalId)}`, {
+    method: 'GET',
+    idToken,
+  })
+}
+
 export function createJournalDraft({ idToken, payload }) {
   return requestJson('/api/v1/journals', {
     method: 'POST',
+    idToken,
+    body: payload,
+  })
+}
+
+export function updateJournalDraft({ idToken, journalId, payload }) {
+  return requestJson(`/api/v1/journals/${encodeURIComponent(journalId)}`, {
+    method: 'PUT',
     idToken,
     body: payload,
   })
@@ -520,13 +535,14 @@ export function submitJournal({ idToken, journalId }) {
   })
 }
 
-export function approveJournal({ idToken, journalId, decision, reason = '' }) {
+export function approveJournal({ idToken, journalId, decision, reason = '', reviewNote = '' }) {
+  const note = String(reason || reviewNote || '').trim()
   return requestJson(`/api/v1/journals/${encodeURIComponent(journalId)}/approve`, {
     method: 'POST',
     idToken,
     body: {
       decision,
-      ...(reason.trim() ? { reason: reason.trim() } : {}),
+      ...(note ? { reason: note, review_note: note } : {}),
     },
   })
 }
