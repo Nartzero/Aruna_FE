@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { onAuthStateChanged } from 'firebase/auth'
+import { onAuthStateChanged, onIdTokenChanged } from 'firebase/auth'
 import { auth, isFirebaseConfigured } from './lib/firebase'
 import { getAuthMe, logoutSession } from './services/apiService'
 import { getUserProfile, logoutAccount } from './services/authService'
@@ -134,6 +134,32 @@ export default function App() {
       }
     })
 
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  // Keep session.idToken synced when Firebase silently rotates the ID token
+  // without re-running getAuthMe, triggering OTP, or resetting form/modal state.
+  useEffect(() => {
+    if (!isFirebaseConfigured || !auth) return undefined
+    let cancelled = false
+    const unsubscribe = onIdTokenChanged(auth, async (user) => {
+      if (!user || cancelled) return
+      try {
+        const nextToken = await user.getIdToken()
+        if (!nextToken || cancelled) return
+        setSession((prev) => {
+          if (!prev || prev.user?.uid !== user.uid || prev.idToken === nextToken) {
+            return prev
+          }
+          return { ...prev, idToken: nextToken }
+        })
+      } catch {
+        // Abaikan error transient refresh token; biarkan request/retry yang menangani.
+      }
+    })
     return () => {
       cancelled = true
       unsubscribe()

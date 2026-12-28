@@ -1,8 +1,41 @@
+import { auth } from '../lib/firebase'
+
 const DEFAULT_API_BASE_URL = 'http://localhost:8080'
 
 export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL
 ).replace(/\/+$/, '')
+
+let inflightTokenRefresh = null
+
+async function getLatestIdToken(fallbackToken = '') {
+  const currentUser = auth?.currentUser
+  if (currentUser) {
+    try {
+      const fresh = await currentUser.getIdToken()
+      if (fresh) return fresh
+    } catch {
+      // Fallback ke token yang tersedia jika SDK sementara gagal.
+    }
+  }
+  return fallbackToken || ''
+}
+
+async function refreshIdTokenSingleFlight() {
+  const currentUser = auth?.currentUser
+  if (!currentUser) return ''
+
+  if (!inflightTokenRefresh) {
+    inflightTokenRefresh = currentUser
+      .getIdToken(true)
+      .catch(() => '')
+      .finally(() => {
+        inflightTokenRefresh = null
+      })
+  }
+
+  return inflightTokenRefresh
+}
 
 export function normalizeAccessCode(value) {
   return String(value ?? '')
@@ -30,14 +63,28 @@ function buildQuery(params = {}) {
 
 async function requestJson(
   path,
-  { method = 'GET', idToken = '', memberVersion = null, body } = {},
+  {
+    method = 'GET',
+    idToken = '',
+    memberVersion = null,
+    body,
+    _retried = false,
+    _skipTokenLookup = false,
+  } = {},
 ) {
+  const usesAuth = Boolean(idToken) || _skipTokenLookup
+  const effectiveToken = _skipTokenLookup
+    ? idToken
+    : usesAuth
+      ? await getLatestIdToken(idToken)
+      : ''
+
   const headers = {}
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
-  if (idToken) {
-    headers.Authorization = `Bearer ${idToken}`
+  if (effectiveToken) {
+    headers.Authorization = `Bearer ${effectiveToken}`
   }
   if (memberVersion !== null && memberVersion !== undefined && Number(memberVersion) > 0) {
     headers['X-Member-Version'] = String(memberVersion)
@@ -58,6 +105,22 @@ async function requestJson(
       networkError: true,
       data: null,
       error: `Tidak dapat terhubung ke backend (${API_BASE_URL}). Pastikan server Golang berjalan.`,
+    }
+  }
+
+  // Single-flight 401 retry: refresh Firebase ID token sekali saja untuk request paralel,
+  // lalu retry request asli maksimal 1 kali tanpa logout, redirect, atau kirim ulang OTP.
+  if (response.status === 401 && usesAuth && !_retried && auth?.currentUser) {
+    const refreshedToken = await refreshIdTokenSingleFlight()
+    if (refreshedToken) {
+      return requestJson(path, {
+        method,
+        idToken: refreshedToken,
+        memberVersion,
+        body,
+        _retried: true,
+        _skipTokenLookup: true,
+      })
     }
   }
 

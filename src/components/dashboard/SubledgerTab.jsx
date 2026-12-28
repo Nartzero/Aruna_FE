@@ -27,12 +27,111 @@ import { isValidUuid, pickMatchingOpenPeriod } from '../../utils/uuid'
 import QuickMasterModal from '../common/QuickMasterModal'
 import SearchableSelect from '../common/SearchableSelect'
 
+const DRAFT_KEY_PREFIX = 'aruna_subledger_draft'
+
+function getDraftStorageKey(companyId, tabId) {
+  const safeCompany = String(companyId || 'default').trim() || 'default'
+  return `${DRAFT_KEY_PREFIX}:${safeCompany}:${tabId}`
+}
+
+function readDraft(companyId, tabId, defaults) {
+  try {
+    const raw = window.sessionStorage.getItem(getDraftStorageKey(companyId, tabId))
+    if (!raw) return defaults
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return defaults
+    return { ...defaults, ...parsed }
+  } catch {
+    return defaults
+  }
+}
+
+function writeDraft(companyId, tabId, value, defaults) {
+  try {
+    const key = getDraftStorageKey(companyId, tabId)
+    const isDirty = Object.keys(defaults).some(
+      (field) => String(value?.[field] ?? '') !== String(defaults[field] ?? ''),
+    )
+    if (isDirty) {
+      window.sessionStorage.setItem(key, JSON.stringify(value))
+    } else {
+      window.sessionStorage.removeItem(key)
+    }
+  } catch {
+    // Abaikan jika sessionStorage tidak tersedia atau penuh.
+  }
+}
+
+function clearDraft(companyId, tabId) {
+  try {
+    window.sessionStorage.removeItem(getDraftStorageKey(companyId, tabId))
+  } catch {
+    // Abaikan jika sessionStorage tidak tersedia.
+  }
+}
+
+function getDefaultPartyForm() {
+  return {
+    party_type: 'customer',
+    code: '',
+    name: '',
+    email: '',
+    tax_id: '',
+  }
+}
+
+function getDefaultDocForm(defaultDocType = 'sales_invoice') {
+  const today = new Date().toISOString().slice(0, 10)
+  return {
+    period_id: '',
+    party_id: '',
+    doc_type: defaultDocType,
+    doc_number: '',
+    issue_date: today,
+    due_date: today,
+    currency: 'IDR',
+    tax_amount: '0.00',
+    account_id: '',
+    description: '',
+    unit_price: '',
+  }
+}
+
+function getDefaultPayForm() {
+  return {
+    party_id: '',
+    direction: 'inbound',
+    payment_number: '',
+    payment_date: new Date().toISOString().slice(0, 10),
+    method: 'bank_transfer',
+    amount: '',
+    currency: 'IDR',
+    reference: '',
+  }
+}
+
+function getDefaultAssetForm() {
+  return {
+    asset_account_id: '',
+    expense_account_id: '',
+    accum_depr_account_id: '',
+    asset_code: '',
+    name: '',
+    acquisition_date: new Date().toISOString().slice(0, 10),
+    acquisition_cost: '',
+    salvage_value: '0.00',
+    useful_life_months: '24',
+  }
+}
+
 export default function SubledgerTab({ idToken, session }) {
   const isAdmin = getEffectiveRole(session) === 'admin'
+  const companyId = session?.companyId || session?.member?.company_id || ''
   const [busyKey, setBusyKey] = useState('')
   const allowedTabs = useMemo(() => getAccessibleSubledgerTabs(session), [session])
   const allowedDocTypes = useMemo(() => getAllowedDocTypes(session), [session])
   const defaultSubtab = allowedTabs[0]?.id || 'parties'
+  const defaultDocType = allowedDocTypes[0]?.value || 'sales_invoice'
 
   const [subtab, setSubtab] = useState(defaultSubtab)
   const [rows, setRows] = useState([])
@@ -61,47 +160,34 @@ export default function SubledgerTab({ idToken, session }) {
   const activeSubtab = activeTabMeta?.id ?? defaultSubtab
   const canWrite = Boolean(activeTabMeta?.canWrite)
 
-  const [partyForm, setPartyForm] = useState({
-    party_type: 'customer',
-    code: '',
-    name: '',
-    email: '',
-    tax_id: '',
-  })
-  const [docForm, setDocForm] = useState(() => ({
-    period_id: '',
-    party_id: '',
-    doc_type: allowedDocTypes[0]?.value || 'sales_invoice',
-    doc_number: '',
-    issue_date: new Date().toISOString().slice(0, 10),
-    due_date: new Date().toISOString().slice(0, 10),
-    currency: 'IDR',
-    tax_amount: '0.00',
-    account_id: '',
-    description: '',
-    unit_price: '',
-  }))
-  const [payForm, setPayForm] = useState(() => ({
-    party_id: '',
-    direction: 'inbound',
-    payment_number: '',
-    payment_date: new Date().toISOString().slice(0, 10),
-    method: 'bank_transfer',
-    amount: '',
-    currency: 'IDR',
-    reference: '',
-  }))
-  const [assetForm, setAssetForm] = useState(() => ({
-    asset_account_id: '',
-    expense_account_id: '',
-    accum_depr_account_id: '',
-    asset_code: '',
-    name: '',
-    acquisition_date: new Date().toISOString().slice(0, 10),
-    acquisition_cost: '',
-    salvage_value: '0.00',
-    useful_life_months: '24',
-  }))
+  const [partyForm, setPartyForm] = useState(() =>
+    readDraft(companyId, 'parties', getDefaultPartyForm()),
+  )
+  const [docForm, setDocForm] = useState(() =>
+    readDraft(companyId, 'documents', getDefaultDocForm(defaultDocType)),
+  )
+  const [payForm, setPayForm] = useState(() =>
+    readDraft(companyId, 'payments', getDefaultPayForm()),
+  )
+  const [assetForm, setAssetForm] = useState(() =>
+    readDraft(companyId, 'assets', getDefaultAssetForm()),
+  )
+
+  useEffect(() => {
+    writeDraft(companyId, 'parties', partyForm, getDefaultPartyForm())
+  }, [companyId, partyForm])
+
+  useEffect(() => {
+    writeDraft(companyId, 'documents', docForm, getDefaultDocForm(defaultDocType))
+  }, [companyId, docForm, defaultDocType])
+
+  useEffect(() => {
+    writeDraft(companyId, 'payments', payForm, getDefaultPayForm())
+  }, [companyId, payForm])
+
+  useEffect(() => {
+    writeDraft(companyId, 'assets', assetForm, getDefaultAssetForm())
+  }, [companyId, assetForm])
 
   const periodOptions = useMemo(() => formatPeriodOptions(periods), [periods])
   const docAccountOptions = useMemo(
@@ -194,7 +280,8 @@ export default function SubledgerTab({ idToken, session }) {
     setBusyKey('')
     if (!res.ok) return setError(res.error)
     setNotice(`Pihak ${partyForm.name} berhasil ditambahkan.`)
-    setPartyForm({ party_type: 'customer', code: '', name: '', email: '', tax_id: '' })
+    clearDraft(companyId, 'parties')
+    setPartyForm(getDefaultPartyForm())
     setShowForm(false)
     await Promise.all([loadSubtab(), reloadLookups()])
   }
@@ -257,6 +344,9 @@ export default function SubledgerTab({ idToken, session }) {
     setBusyKey('')
     if (!res.ok) return setError(res.error)
     setNotice(`Dokumen ${docForm.doc_number} berhasil dibuat.`)
+    clearDraft(companyId, 'documents')
+    setDocForm(getDefaultDocForm(defaultDocType))
+    setPeriodManualOverride(false)
     setShowForm(false)
     await loadSubtab()
   }
@@ -304,6 +394,8 @@ export default function SubledgerTab({ idToken, session }) {
     setBusyKey('')
     if (!res.ok) return setError(res.error)
     setNotice(`Pembayaran ${payForm.payment_number} berhasil dicatat.`)
+    clearDraft(companyId, 'payments')
+    setPayForm(getDefaultPayForm())
     setShowForm(false)
     await loadSubtab()
   }
@@ -351,6 +443,8 @@ export default function SubledgerTab({ idToken, session }) {
     setBusyKey('')
     if (!res.ok) return setError(res.error)
     setNotice(`Aset tetap ${assetForm.asset_code} berhasil ditambahkan.`)
+    clearDraft(companyId, 'assets')
+    setAssetForm(getDefaultAssetForm())
     setShowForm(false)
     await loadSubtab()
   }
