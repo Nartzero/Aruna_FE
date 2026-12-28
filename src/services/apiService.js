@@ -821,6 +821,13 @@ export function deleteSubledgerRecord({ idToken, entityType, id, version = 0 }) 
  * Enterprise Expansion v2.0
  * ========================= */
 
+export function getCompanyOperatingMode({ idToken, companyId }) {
+  return requestJson(`/api/v1/companies/${encodeURIComponent(companyId)}/mode`, {
+    method: 'GET',
+    idToken,
+  })
+}
+
 export function switchOperatingMode({ idToken, companyId, operatingMode, reason = '' }) {
   return requestJson(`/api/v1/companies/${encodeURIComponent(companyId)}/mode`, {
     method: 'PATCH',

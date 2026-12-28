@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   checkBackendHealth,
   getAITraceRules,
+  getCompanyOperatingMode,
   listChangeRequests,
   listNotifications,
   markAllNotificationsRead,
@@ -100,13 +101,28 @@ export default function DashboardLayout({
 
   const loadOperatingMode = useCallback(async () => {
     const role = getEffectiveRole(session)
-    if (!session.idToken || role === 'executive' || role === 'pending') return
-    const res = await getAITraceRules(session.idToken)
-    if (res.ok && res.data?.operating_mode) {
-      const nextMode = getOperatingMode(session, res.data.operating_mode)
-      const companyId = session?.companyId || session?.member?.company_id || ''
-      saveCompanyMode(companyId, nextMode)
-      setOperatingMode(nextMode)
+    const companyId = session?.companyId || session?.member?.company_id || ''
+    if (!session.idToken || role === 'pending') return
+
+    let fetchedMode = ''
+    if (companyId) {
+      const modeRes = await getCompanyOperatingMode({
+        idToken: session.idToken,
+        companyId,
+      })
+      if (modeRes.ok && modeRes.data?.operating_mode) {
+        fetchedMode = String(modeRes.data.operating_mode).trim().toLowerCase()
+      }
+    }
+    if (!fetchedMode && (role === 'admin' || role === 'supervisor')) {
+      const rulesRes = await getAITraceRules(session.idToken)
+      if (rulesRes.ok && rulesRes.data?.operating_mode) {
+        fetchedMode = String(rulesRes.data.operating_mode).trim().toLowerCase()
+      }
+    }
+    if (fetchedMode === 'lean' || fetchedMode === 'growth' || fetchedMode === 'enterprise') {
+      saveCompanyMode(companyId, fetchedMode)
+      setOperatingMode(fetchedMode)
     }
   }, [session])
 
@@ -136,14 +152,14 @@ export default function DashboardLayout({
     setLoadingStatus(true)
     const h = await checkBackendHealth()
     setHealth(h)
+    await loadOperatingMode()
     setLoadingStatus(false)
-  }, [])
+  }, [loadOperatingMode])
 
   useEffect(() => {
     const id = window.setTimeout(() => {
       void refreshStatus()
       void loadNotifications()
-      void loadOperatingMode()
     }, 0)
     let timer
     function scheduleNotifications() {
@@ -151,19 +167,28 @@ export default function DashboardLayout({
       if (document.visibilityState !== 'visible') return
       timer = window.setTimeout(() => {
         void loadNotifications()
+        void loadOperatingMode()
         scheduleNotifications()
       }, 60000 + Math.random() * 15000)
     }
     function handleVisibility() {
-      if (document.visibilityState === 'visible') void loadNotifications()
+      if (document.visibilityState === 'visible') {
+        void loadNotifications()
+        void loadOperatingMode()
+      }
       scheduleNotifications()
+    }
+    function handleFocus() {
+      void loadOperatingMode()
     }
     scheduleNotifications()
     document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('focus', handleFocus)
     return () => {
       window.clearTimeout(id)
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('focus', handleFocus)
     }
   }, [refreshStatus, loadNotifications, loadOperatingMode])
 
