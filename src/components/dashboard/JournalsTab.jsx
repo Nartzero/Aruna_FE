@@ -197,10 +197,30 @@ export default function JournalsTab({ idToken, session }) {
     )
   }, [journals, userCode])
 
-  const pendingReviewItems = useMemo(
-    () => journals.filter((j) => String(j.status || '').toLowerCase() === 'pending_review'),
-    [journals],
-  )
+  const pendingCRByEntity = useMemo(() => {
+    const map = {}
+    for (const cr of changeRequests) {
+      if (cr.status === 'PENDING_ADMIN_APPROVAL' && cr.entity_id) {
+        map[cr.entity_id] = cr
+      }
+    }
+    return map
+  }, [changeRequests])
+
+  const pendingReviewItems = useMemo(() => {
+    const role = getEffectiveRole(session)
+    return journals.filter((j) => {
+      const s = String(j.status || '').toLowerCase()
+      const hasCR = Boolean(pendingCRByEntity[j.id])
+      if (role === 'admin') {
+        return s === 'pending_admin_approval' || hasCR
+      }
+      if (role === 'supervisor') {
+        return s === 'pending_supervisor_approval' || s === 'pending_review' || hasCR
+      }
+      return s === 'pending_supervisor_approval' || s === 'pending_review' || s === 'pending_admin_approval' || hasCR
+    })
+  }, [journals, pendingCRByEntity, session])
 
   const displayedJournals = useMemo(() => {
     if (reviewFilter === 'pending_review') return pendingReviewItems
@@ -226,16 +246,6 @@ export default function JournalsTab({ idToken, session }) {
       }
     }
   }, [hasToken, perms.canProposeChange, perms.canReviewChangeRequests])
-
-  const pendingCRByEntity = useMemo(() => {
-    const map = {}
-    for (const cr of changeRequests) {
-      if (cr.status === 'PENDING_ADMIN_APPROVAL' && cr.entity_id) {
-        map[cr.entity_id] = cr
-      }
-    }
-    return map
-  }, [changeRequests])
 
   const latestRejectedCRByEntity = useMemo(() => {
     const map = {}
@@ -1017,11 +1027,15 @@ export default function JournalsTab({ idToken, session }) {
               </thead>
               <tbody>
                 {displayedJournals.map((j) => {
-                  const totalDebit = (j.lines || []).reduce(
+                  const linesDebit = (j.lines || []).reduce(
                     (sum, line) => sum + Number(line.debit || 0),
                     0,
                   )
+                  const totalDebit = Number(j.total_debit || 0) > 0 ? Number(j.total_debit) : linesDebit
                   const statusKey = String(j.status || '').toLowerCase()
+                  const isPendingSup = statusKey === 'pending_supervisor_approval' || statusKey === 'pending_review'
+                  const isPendingAdm = statusKey === 'pending_admin_approval'
+                  const isPosted = statusKey === 'posted' || statusKey === 'approved_posted'
                   const needsRevision = isNeedsRevisionStatus(j.status)
                   const reviewNote = getReviewNote(j)
                   const reviewedBy = j.reviewed_by || j.approver_code || ''
@@ -1034,7 +1048,7 @@ export default function JournalsTab({ idToken, session }) {
                   const isSupervisor = getEffectiveRole(session) === 'supervisor'
                   const pendingCR = pendingCRByEntity[j.id] || null
                   const rejectedCR = latestRejectedCRByEntity[j.id] || null
-                  const isLockedPendingAdmin = Boolean(pendingCR) || isPendingAdminApprovalStatus(j.status)
+                  const isLockedPendingAdmin = Boolean(pendingCR) || isPendingAdm || isPendingAdminApprovalStatus(j.status)
                   const canEditEntry =
                     !isLockedPendingAdmin &&
                     perms.canCreate &&
@@ -1044,18 +1058,20 @@ export default function JournalsTab({ idToken, session }) {
                     isSupervisor &&
                     perms.canProposeChange &&
                     !isLockedPendingAdmin &&
-                    statusKey !== 'posted' &&
+                    !isPendingSup &&
+                    !isPosted &&
                     statusKey !== 'reversed'
                   const canProposeDelete =
                     isSupervisor &&
                     perms.canProposeChange &&
                     !isLockedPendingAdmin &&
-                    statusKey !== 'posted' &&
+                    !isPendingSup &&
+                    !isPosted &&
                     statusKey !== 'reversed'
                   const canDeleteDirectEntry =
                     perms.canDeleteDraft &&
                     !isLockedPendingAdmin &&
-                    statusKey !== 'posted' &&
+                    !isPosted &&
                     statusKey !== 'reversed' &&
                     (isAdmin || (!isSupervisor && statusKey === 'draft' && isOwnEntry))
                   const badge = STATUS_BADGE[statusKey] ?? 'badge-info'
@@ -1097,15 +1113,19 @@ export default function JournalsTab({ idToken, session }) {
                         )}
                       </td>
                       <td>
-                        <span className={`status-badge ${badge}`} style={{ marginTop: 0 }}>
-                          {getStatusLabel(j.status)}
-                        </span>
-                        {pendingCR && (
-                          <div style={{ marginTop: 4 }}>
+                        {pendingCR ? (
+                          <div>
                             <span className="status-badge badge-warning" style={{ marginTop: 0, fontSize: 10 }}>
                               PENDING_ADMIN_APPROVAL
                             </span>
+                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                              Pengajuan {pendingCR.action}
+                            </div>
                           </div>
+                        ) : (
+                          <span className={`status-badge ${badge}`} style={{ marginTop: 0 }}>
+                            {getStatusLabel(j.status)}
+                          </span>
                         )}
                       </td>
                       <td className="num">{formatMinorUnit(totalDebit)}</td>
@@ -1141,7 +1161,7 @@ export default function JournalsTab({ idToken, session }) {
                               {needsRevision ? 'Ajukan Ulang' : 'Ajukan'}
                             </button>
                           )}
-                          {perms.canApprove && statusKey === 'pending_review' && (
+                          {isSupervisor && isPendingSup && !pendingCR && (
                             <>
                               <button
                                 type="button"
@@ -1149,7 +1169,7 @@ export default function JournalsTab({ idToken, session }) {
                                 onClick={() => void handleApprove(j.id, 'approved')}
                                 disabled={busy}
                               >
-                                ACC / Setujui
+                                ACC &amp; Teruskan ke Admin
                               </button>
                               <button
                                 type="button"
@@ -1161,7 +1181,27 @@ export default function JournalsTab({ idToken, session }) {
                               </button>
                             </>
                           )}
-                          {perms.canReverse && j.status === 'posted' && (
+                          {isAdmin && isPendingAdm && !pendingCR && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-success btn-sm"
+                                onClick={() => void handleApprove(j.id, 'approved')}
+                                disabled={busy}
+                              >
+                                ACC Final / Posting
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => openRevisionModal(j)}
+                                disabled={busy}
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                          {perms.canReverse && isPosted && (
                             <button
                               type="button"
                               className="btn btn-outline btn-sm"
