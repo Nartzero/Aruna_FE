@@ -182,19 +182,19 @@ function StructuredAiCard({ narrativeText, data, rawJson }) {
           <div className="bi-ai-forecast-grid">
             <div>
               <span>Kas Masuk</span>
-              <strong>{formatAiRupiah(inflow ?? 0)}</strong>
+              <strong>{inflow == null ? '—' : formatAiRupiah(inflow)}</strong>
             </div>
             <div>
               <span>Kas Keluar</span>
-              <strong>{formatAiRupiah(outflow ?? 0)}</strong>
+              <strong>{outflow == null ? '—' : formatAiRupiah(outflow)}</strong>
             </div>
             <div>
               <span>Arus Kas Bersih</span>
-              <strong>{formatAiRupiah(netCf ?? 0)}</strong>
+              <strong>{netCf == null ? '—' : formatAiRupiah(netCf)}</strong>
             </div>
             <div className="is-emphasis">
               <span>Estimasi Kas Akhir</span>
-              <strong>{formatAiRupiah(endingCash ?? 0)}</strong>
+              <strong>{endingCash == null ? '—' : formatAiRupiah(endingCash)}</strong>
             </div>
           </div>
           {(forecast?.disclaimer || baseForecast?.disclaimer) && (

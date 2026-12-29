@@ -10,6 +10,14 @@ function toNumber(val) {
   return Number.isFinite(n) ? n : 0
 }
 
+function sumMinor(a, b) {
+  try {
+    return (BigInt(String(a ?? 0)) + BigInt(String(b ?? 0))).toString()
+  } catch {
+    return toNumber(a) + toNumber(b)
+  }
+}
+
 function pctHeight(val, maxVal) {
   if (!maxVal || maxVal <= 0) return 0
   const raw = (Math.abs(val) / maxVal) * 100
@@ -53,6 +61,7 @@ export default function ReportCharts({
       tone: toNumber(income?.net_income) < 0 ? 'neg' : 'pos',
     },
   ]
+  const incomeAmounts = [income?.revenue, income?.gross_profit, income?.ebit, income?.net_income]
   const maxIncome = Math.max(0, ...incomeSeries.map((s) => toAbsNumber(s.value)))
 
   const totalAssets = toNumber(balance?.total_assets)
@@ -61,7 +70,7 @@ export default function ReportCharts({
   const kasUtamaLine = (balance?.lines || []).find(
     (l) => String(l.code) === '1001' || String(l.label || '').toLowerCase().includes('kas utama'),
   )
-  const kasUtamaAmount = kasUtamaLine ? toNumber(kasUtamaLine.amount) : 0
+  const kasUtamaAmount = kasUtamaLine?.amount ?? 0
   const liabPlusEquity = totalLiabilities + totalEquity
   const maxBalance = Math.max(0, toAbsNumber(totalAssets), toAbsNumber(liabPlusEquity))
 
@@ -76,6 +85,7 @@ export default function ReportCharts({
     },
     { label: 'Kas Akhir', value: toNumber(cashflow?.ending_cash), tone: 'indigo' },
   ]
+  const cashAmounts = [cashflow?.opening_cash, cashflow?.cash_inflow, cashflow?.cash_outflow, cashflow?.net_cashflow, cashflow?.ending_cash]
   const maxCash = Math.max(0, ...cashSeries.map((s) => toAbsNumber(s.value)))
 
   return (
@@ -130,9 +140,9 @@ export default function ReportCharts({
         </div>
 
         <div className="finance-vbar-chart" role="img" aria-label="Grafik batang Laba Rugi">
-          {incomeSeries.map((s) => (
+          {incomeSeries.map((s, index) => (
             <div key={s.label} className="finance-vbar-col">
-              <div className="finance-vbar-value">{formatMinorUnit(s.value, 'IDR')}</div>
+              <div className="finance-vbar-value">{formatMinorUnit(incomeAmounts[index] ?? 0, 'IDR')}</div>
               <div className="finance-vbar-track">
                 <div
                   className={`finance-vbar-fill tone-${s.tone}`}
@@ -172,7 +182,7 @@ export default function ReportCharts({
                   <small className="finance-sub-meta"> (termasuk Kas Utama: {formatMinorUnit(kasUtamaAmount, 'IDR')})</small>
                 )}
               </span>
-              <strong>{formatMinorUnit(totalAssets, 'IDR')}</strong>
+              <strong>{formatMinorUnit(balance?.total_assets ?? 0, 'IDR')}</strong>
             </div>
             <div className="finance-hbar-track is-tall" aria-hidden="true">
               <div
@@ -185,26 +195,26 @@ export default function ReportCharts({
           <div className="finance-balance-row">
             <div className="finance-hbar-meta">
               <span>Total Liabilitas + Total Ekuitas (incl. Laba Berjalan)</span>
-              <strong>{formatMinorUnit(liabPlusEquity, 'IDR')}</strong>
+              <strong>{formatMinorUnit(sumMinor(balance?.total_liabilities, balance?.total_equity), 'IDR')}</strong>
             </div>
             <div className="finance-hbar-track is-tall is-stacked" aria-hidden="true">
               <div
                 className="finance-hbar-fill tone-warn"
                 style={{ width: `${pctWidth(totalLiabilities, maxBalance)}%` }}
-                title={`Total Liabilitas: ${formatMinorUnit(totalLiabilities, 'IDR')}`}
+                title={`Total Liabilitas: ${formatMinorUnit(balance?.total_liabilities ?? 0, 'IDR')}`}
               />
               <div
                 className="finance-hbar-fill tone-ok"
                 style={{ width: `${pctWidth(totalEquity, maxBalance)}%` }}
-                title={`Total Ekuitas: ${formatMinorUnit(totalEquity, 'IDR')}`}
+                title={`Total Ekuitas: ${formatMinorUnit(balance?.total_equity ?? 0, 'IDR')}`}
               />
             </div>
             <div className="finance-legend-row">
               <span>
-                <i className="finance-dot tone-warn" /> Liabilitas: {formatMinorUnit(totalLiabilities, 'IDR')}
+                <i className="finance-dot tone-warn" /> Liabilitas: {formatMinorUnit(balance?.total_liabilities ?? 0, 'IDR')}
               </span>
               <span>
-                <i className="finance-dot tone-ok" /> Ekuitas: {formatMinorUnit(totalEquity, 'IDR')}
+                <i className="finance-dot tone-ok" /> Ekuitas: {formatMinorUnit(balance?.total_equity ?? 0, 'IDR')}
               </span>
             </div>
           </div>
@@ -227,9 +237,9 @@ export default function ReportCharts({
         </div>
 
         <div className="finance-vbar-chart is-five" role="img" aria-label="Grafik batang Arus Kas">
-          {cashSeries.map((s) => (
+          {cashSeries.map((s, index) => (
             <div key={s.label} className="finance-vbar-col">
-              <div className="finance-vbar-value">{formatMinorUnit(s.value, 'IDR')}</div>
+              <div className="finance-vbar-value">{formatMinorUnit(cashAmounts[index] ?? 0, 'IDR')}</div>
               <div className="finance-vbar-track">
                 <div
                   className={`finance-vbar-fill tone-${s.tone}`}

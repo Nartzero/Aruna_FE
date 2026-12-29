@@ -71,7 +71,7 @@ export default function AISettingsPanel({ idToken, operatingMode = 'lean', healt
     setNotice('')
     const trimmed = apiKeyInput.trim()
     if (!trimmed) {
-      setError('Masukkan API Key Gemini terlebih dahulu.')
+      setError('Masukkan AI Agent API Key terlebih dahulu.')
       return
     }
     setSavingKey(true)
@@ -83,7 +83,7 @@ export default function AISettingsPanel({ idToken, operatingMode = 'lean', healt
     }
     setSettings(res.data)
     setApiKeyInput('')
-    setNotice('API Key Gemini kustom berhasil disimpan.')
+    setNotice('AI Agent API Key kustom berhasil disimpan.')
   }
 
   async function handleClearApiKey() {
@@ -98,7 +98,7 @@ export default function AISettingsPanel({ idToken, operatingMode = 'lean', healt
     }
     setSettings(res.data)
     setApiKeyInput('')
-    setNotice('API Key Gemini dikembalikan ke pengaturan default server.')
+    setNotice('AI Agent API Key dikembalikan ke pengaturan default server.')
   }
 
   function handleSelectScore(key, score) {
@@ -164,7 +164,7 @@ export default function AISettingsPanel({ idToken, operatingMode = 'lean', healt
     <>
       {isLeanMode && (
         <div className="alert alert-warning" role="status" style={{ marginBottom: 0 }}>
-          <strong>Mode Lean (UMKM):</strong> Pada mode ini, API Key Gemini dikelola oleh platform
+          <strong>Mode Lean (UMKM):</strong> Pada mode ini, AI Agent API Key dikelola oleh platform
           (cooldown 1 audit / 7 hari) dan aturan AI kustom dinonaktifkan. Ubah ke mode{' '}
           <strong>Growth</strong> atau <strong>Enterprise</strong> di menu{' '}
           <strong>Mode Operasi</strong> untuk menggunakan BYOK &amp; aturan AI kustom.
@@ -202,28 +202,30 @@ export default function AISettingsPanel({ idToken, operatingMode = 'lean', healt
       <section className="dash-card">
         <div className="dash-card-head">
           <div>
-            <h2 className="dash-card-title">API Key Gemini (Admin)</h2>
+            <h2 className="dash-card-title">AI Agent API Key (Admin)</h2>
             <p className="dash-card-desc">
               {settings?.has_custom_api_key
-                ? `Aktif: API Key Kustom (${settings.masked_api_key})`
+                ? `Aktif: AI Agent API Key Kustom (${settings.masked_api_key})`
                 : settings?.server_default_key_ready
-                  ? 'Aktif: API Key Default Server'
-                  : 'Belum ada API Key Gemini yang terkonfigurasi.'}
+                  ? 'Aktif: AI Agent API Key Default Server (Gemini 2.5 Flash)'
+                  : 'Belum ada AI Agent API Key yang terkonfigurasi. Default menggunakan Gemini 2.5 Flash.'}
             </p>
           </div>
           {loading && <span className="status-badge badge-info">Memuat...</span>}
         </div>
 
+        <p className="dash-card-desc">API default menggunakan Gemini 2.5 Flash.</p>
+
         <form className="dash-inline-form" onSubmit={handleSaveApiKey}>
           <div className="field">
-            <label className="field-label" htmlFor="ai-gemini-key">
-              Gemini API Key
+            <label className="field-label" htmlFor="ai-agent-key">
+              AI Agent API Key
             </label>
             <input
-              id="ai-gemini-key"
+              id="ai-agent-key"
               type={showApiKey ? 'text' : 'password'}
               className="dash-input field-mono"
-              placeholder="AIza..."
+              placeholder="Masukkan AI Agent API Key"
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
               disabled={savingKey}

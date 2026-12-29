@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getFinancialReport, listPeriods } from '../../services/apiService'
 import { formatPeriodOptions } from '../../hooks/useLookupOptions'
 import { formatMinorUnit } from '../../utils/money'
@@ -58,6 +58,7 @@ export default function FinanceOverview({
   const [selectedPeriodId, setSelectedPeriodId] = useState('')
   const [periodsLoading, setPeriodsLoading] = useState(false)
   const [periodsError, setPeriodsError] = useState('')
+  const reportRequest = useRef(0)
   const [report, setReport] = useState(null)
   const [reportLoading, setReportLoading] = useState(false)
   const [reportError, setReportError] = useState('')
@@ -87,6 +88,7 @@ export default function FinanceOverview({
   const loadReport = useCallback(
     async (periodId = selectedPeriodId) => {
       if (!idToken) return
+      const request = ++reportRequest.current
       setReportLoading(true)
       setReportError('')
       const res = await getFinancialReport({
@@ -94,6 +96,7 @@ export default function FinanceOverview({
         periodId,
         mode: activeMode,
       })
+      if (request !== reportRequest.current) return
       if (!res.ok) {
         setReport(null)
         setReportError(res.error || 'Gagal memuat ringkasan keuangan periode aktif.')
@@ -120,7 +123,10 @@ export default function FinanceOverview({
     const tid = window.setTimeout(() => {
       void loadReport(selectedPeriodId)
     }, 0)
-    return () => window.clearTimeout(tid)
+    return () => {
+      window.clearTimeout(tid)
+      reportRequest.current += 1
+    }
   }, [idToken, view, selectedPeriodId, loadReport])
 
   const summary = report?.summary
