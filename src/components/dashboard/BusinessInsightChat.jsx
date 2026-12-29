@@ -367,7 +367,7 @@ export default function BusinessInsightChat({
   return (
     <aside className="finance-panel bi-chat-panel" aria-label="Panel Chat AI & Audit Keuangan">
       <div className="bi-chat-head">
-        <div>
+        <div className="bi-chat-head-info">
           <h3>Chat AI &amp; Audit Insight</h3>
           <p className="bi-chat-sub">
             Konteks: <strong>{periodName}</strong> · Mode {MODE_LABELS[activeMode] || 'Lean'} ·{' '}
