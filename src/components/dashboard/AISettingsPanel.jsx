@@ -1,3 +1,4 @@
+import AppSelect from '../common/AppSelect'
 import { useCallback, useEffect, useState } from 'react'
 import {
   getAISettings,
@@ -274,7 +275,7 @@ export default function AISettingsPanel({ idToken, operatingMode = 'lean', healt
                 <label className="ai-q-title" htmlFor={`ai-score-${q.key}`}>
                   {idx + 1}. {q.label}
                 </label>
-                <select
+                <AppSelect
                   id={`ai-score-${q.key}`}
                   className="dash-select"
                   value={questionnaire[q.key] ?? ''}
@@ -285,7 +286,7 @@ export default function AISettingsPanel({ idToken, operatingMode = 'lean', healt
                   {SCALE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.value}. {opt.label}</option>
                   ))}
-                </select>
+                </AppSelect>
               </div>
             ))}
           </div>

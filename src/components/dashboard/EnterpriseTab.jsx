@@ -1,3 +1,4 @@
+import AppSelect from '../common/AppSelect'
 import { displayLabel } from '../../utils/displayLabel'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
@@ -1081,7 +1082,7 @@ export default function EnterpriseTab({
             <div className="dash-form-row">
               <div className="field-group">
                 <label htmlFor="ent-mode">Pilih Mode</label>
-                <select
+                <AppSelect
                   id="ent-mode"
                   className="dash-select"
                   value={selectedMode}
@@ -1093,7 +1094,7 @@ export default function EnterpriseTab({
                       {m.label} — {m.desc}
                     </option>
                   ))}
-                </select>
+                </AppSelect>
               </div>
               <div className="field-group">
                 <label htmlFor="ent-mode-reason">Alasan Perubahan</label>
@@ -1154,7 +1155,7 @@ export default function EnterpriseTab({
               <div className="dash-form-row-3">
                 <div className="field-group">
                   <label htmlFor="rbac-div">Divisi</label>
-                  <select
+                  <AppSelect
                     id="rbac-div"
                     className="dash-select"
                     value={reqDivision}
@@ -1165,7 +1166,7 @@ export default function EnterpriseTab({
                         {d.label}
                       </option>
                     ))}
-                  </select>
+                  </AppSelect>
                 </div>
                 <SearchableSelect
                   id="rbac-target"
@@ -1181,7 +1182,7 @@ export default function EnterpriseTab({
                 />
                 <div className="field-group">
                   <label htmlFor="rbac-old-scope">Scope Saat Ini</label>
-                  <select
+                  <AppSelect
                     id="rbac-old-scope"
                     className="dash-select"
                     value={reqOldRoleScope}
@@ -1190,14 +1191,14 @@ export default function EnterpriseTab({
                     <option value="viewer">viewer</option>
                     <option value="maker">maker</option>
                     <option value="checker">checker</option>
-                  </select>
+                  </AppSelect>
                 </div>
               </div>
 
               <div className="dash-form-row">
                 <div className="field-group">
                   <label htmlFor="rbac-new-scope">Role Scope Baru</label>
-                  <select
+                  <AppSelect
                     id="rbac-new-scope"
                     className="dash-select"
                     value={reqRoleScope}
@@ -1206,7 +1207,7 @@ export default function EnterpriseTab({
                     <option value="maker">maker</option>
                     <option value="checker">checker</option>
                     <option value="viewer">viewer</option>
-                  </select>
+                  </AppSelect>
                 </div>
                 <div className="field-group">
                   <label htmlFor="rbac-reason">Alasan</label>
@@ -1367,7 +1368,7 @@ export default function EnterpriseTab({
                   />
                   <span>Tampilkan kode teknis</span>
                 </label>
-                <select
+                <AppSelect
                   className="dash-select"
                   style={{ width: 'auto', minWidth: 160 }}
                   value={rbacFilterDiv}
@@ -1380,7 +1381,7 @@ export default function EnterpriseTab({
                       {d.label}
                     </option>
                   ))}
-                </select>
+                </AppSelect>
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
@@ -1732,7 +1733,7 @@ export default function EnterpriseTab({
               <div className="dash-form-row">
                 <div className="field-group">
                   <label htmlFor="rule-div">Divisi Aturan AI</label>
-                  <select
+                  <AppSelect
                     id="rule-div"
                     className="dash-select"
                     value={ruleDivision}
@@ -1743,7 +1744,7 @@ export default function EnterpriseTab({
                         {d.label}
                       </option>
                     ))}
-                  </select>
+                  </AppSelect>
                 </div>
                 <div className="field-group">
                   <label htmlFor="rule-threshold">Threshold Cut-Off (Hari)</label>
@@ -1965,7 +1966,7 @@ export default function EnterpriseTab({
                           <label htmlFor="q-duplicate">
                             3. Kebijakan pengecekan duplikat invoice
                           </label>
-                          <select
+                          <AppSelect
                             id="q-duplicate"
                             className="dash-select"
                             value={
@@ -1980,7 +1981,7 @@ export default function EnterpriseTab({
                           >
                             <option value="true">Aktif — Wajib cek duplikat invoice</option>
                             <option value="false">Nonaktif — Pengecekan duplikat dilewati</option>
-                          </select>
+                          </AppSelect>
                         </div>
 
                         <div className="field-group">
@@ -2235,7 +2236,7 @@ export default function EnterpriseTab({
             <div className="dash-form-row-3">
               <div className="field-group">
                 <label htmlFor="chk-div">Divisi</label>
-                <select
+                <AppSelect
                   id="chk-div"
                   className="dash-select"
                   value={chkDivision}
@@ -2250,7 +2251,7 @@ export default function EnterpriseTab({
                       {d.label}
                     </option>
                   ))}
-                </select>
+                </AppSelect>
               </div>
               <div className="field-group">
                 <div className="field-label-row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -2277,7 +2278,7 @@ export default function EnterpriseTab({
                     <span>Tampilkan kode modul</span>
                   </label>
                 </div>
-                <select
+                <AppSelect
                   id="chk-mod"
                   className="dash-select"
                   value={chkModule}
@@ -2288,7 +2289,7 @@ export default function EnterpriseTab({
                       {showTechnicalModuleCodes ? `${m.label} (${m.key})` : m.label}
                     </option>
                   ))}
-                </select>
+                </AppSelect>
                 {showTechnicalModuleCodes && (
                   <small style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
                     Kode teknis: <code className="mono-chip" style={{ fontSize: 11 }}>{chkModule}</code>
@@ -2297,7 +2298,7 @@ export default function EnterpriseTab({
               </div>
               <div className="field-group">
                 <label htmlFor="chk-status">Status</label>
-                <select
+                <AppSelect
                   id="chk-status"
                   className="dash-select"
                   value={chkStatus}
@@ -2308,7 +2309,7 @@ export default function EnterpriseTab({
                       {displayLabel(s)}
                     </option>
                   ))}
-                </select>
+                </AppSelect>
               </div>
             </div>
             <div className="field-group">

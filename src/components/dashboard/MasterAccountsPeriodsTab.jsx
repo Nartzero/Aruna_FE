@@ -1,3 +1,4 @@
+import AppSelect from '../common/AppSelect'
 import { displayLabel } from '../../utils/displayLabel'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
@@ -336,7 +337,7 @@ export default function MasterAccountsPeriodsTab({ idToken, session }) {
             </div>
             <div className="field">
               <label className="field-label" htmlFor="coa-type">Tipe Akun</label>
-              <select
+              <AppSelect
                 id="coa-type"
                 className="dash-select"
                 value={accountForm.account_type}
@@ -347,7 +348,7 @@ export default function MasterAccountsPeriodsTab({ idToken, session }) {
                     {t.label}
                   </option>
                 ))}
-              </select>
+              </AppSelect>
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
@@ -404,7 +405,7 @@ export default function MasterAccountsPeriodsTab({ idToken, session }) {
             </div>
             <div className="field">
               <label className="field-label" htmlFor="per-type">Jenis Periode</label>
-              <select
+              <AppSelect
                 id="per-type"
                 className="dash-select"
                 value={periodForm.period_type}
@@ -415,11 +416,11 @@ export default function MasterAccountsPeriodsTab({ idToken, session }) {
                     {t.label}
                   </option>
                 ))}
-              </select>
+              </AppSelect>
             </div>
             <div className="field">
               <label className="field-label" htmlFor="per-status">Status</label>
-              <select
+              <AppSelect
                 id="per-status"
                 className="dash-select"
                 value={periodForm.status}
@@ -428,7 +429,7 @@ export default function MasterAccountsPeriodsTab({ idToken, session }) {
                 <option value="open">Open</option>
                 <option value="soft_close">Soft Close</option>
                 <option value="locked">Locked</option>
-              </select>
+              </AppSelect>
             </div>
           </div>
           <div>
@@ -448,7 +449,7 @@ export default function MasterAccountsPeriodsTab({ idToken, session }) {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
-            <select
+            <AppSelect
               className="dash-select"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
@@ -459,7 +460,7 @@ export default function MasterAccountsPeriodsTab({ idToken, session }) {
                   {t.label}
                 </option>
               ))}
-            </select>
+            </AppSelect>
           </div>
 
           {filteredAccounts.length === 0 ? (

@@ -1,3 +1,4 @@
+import AppSelect from '../common/AppSelect'
 import { useCallback, useEffect, useState } from 'react'
 import {
   createTask,
@@ -253,7 +254,7 @@ export default function TasksTab({ idToken, session, onTaskChanged }) {
               <label className="field-label" htmlFor="task-role">
                 Target Role
               </label>
-              <select
+              <AppSelect
                 id="task-role"
                 className="dash-select"
                 value={form.assigned_role}
@@ -263,7 +264,7 @@ export default function TasksTab({ idToken, session, onTaskChanged }) {
               >
                 <option value="staff">Staff</option>
                 <option value="supervisor">Supervisor</option>
-              </select>
+              </AppSelect>
             </div>
           </div>
 

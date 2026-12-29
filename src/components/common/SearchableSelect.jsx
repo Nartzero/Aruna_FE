@@ -20,6 +20,7 @@ export default function SearchableSelect({
   onEmptyAction,
   showCopyUuid = false,
   disabled = false,
+  allowClear = true,
   ariaLabel,
 }) {
   const [open, setOpen] = useState(false)
@@ -146,7 +147,7 @@ export default function SearchableSelect({
             {selected?.badge && (
               <span className="ss-badge">{selected.badge}</span>
             )}
-            {selected && !required && !disabled && (
+            {selected && allowClear && !required && !disabled && (
               <span
                 role="button"
                 tabIndex={-1}

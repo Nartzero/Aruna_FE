@@ -1,3 +1,4 @@
+import AppSelect from '../common/AppSelect'
 import { displayLabel } from '../../utils/displayLabel'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
@@ -262,7 +263,7 @@ export default function AuditAITab({ idToken }) {
             </p>
           </div>
           <div className="table-actions">
-            <select
+            <AppSelect
               className="dash-select"
               value={severityFilter}
               onChange={(e) => setSeverityFilter(e.target.value)}
@@ -273,8 +274,8 @@ export default function AuditAITab({ idToken }) {
               <option value="high">High</option>
               <option value="medium">Medium</option>
               <option value="low">Low</option>
-            </select>
-            <select
+            </AppSelect>
+            <AppSelect
               className="dash-select"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
@@ -285,7 +286,7 @@ export default function AuditAITab({ idToken }) {
               <option value="acknowledged">Acknowledged</option>
               <option value="resolved">Resolved</option>
               <option value="false_positive">False Positive</option>
-            </select>
+            </AppSelect>
           </div>
         </div>
 

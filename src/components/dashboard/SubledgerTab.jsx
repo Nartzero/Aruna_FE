@@ -1,3 +1,4 @@
+import AppSelect from '../common/AppSelect'
 import { displayLabel } from '../../utils/displayLabel'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -1210,7 +1211,7 @@ export default function SubledgerTab({ idToken, session }) {
       {showForm && canWrite && activeSubtab === 'parties' && (
         <form className="dash-form" onSubmit={handleCreateParty}>
           <div className="dash-form-row-3">
-            <select
+            <AppSelect
               className="dash-select"
               value={partyForm.party_type}
               onChange={(e) => setPartyForm((p) => ({ ...p, party_type: e.target.value }))}
@@ -1219,7 +1220,7 @@ export default function SubledgerTab({ idToken, session }) {
               <option value="vendor">Vendor</option>
               <option value="both">Both</option>
               <option value="employee">Employee</option>
-            </select>
+            </AppSelect>
             <input
               className="dash-input field-mono"
               placeholder="Kode (CUST-001)"
@@ -1260,7 +1261,7 @@ export default function SubledgerTab({ idToken, session }) {
       {showForm && canWrite && activeSubtab === 'documents' && (
         <form className="dash-form" onSubmit={handleCreateDocument}>
           <div className="dash-form-row-4">
-            <select
+            <AppSelect
               className="dash-select"
               value={
                 allowedDocTypes.some((opt) => opt.value === docForm.doc_type)
@@ -1274,7 +1275,7 @@ export default function SubledgerTab({ idToken, session }) {
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </AppSelect>
             <input
               className="dash-input field-mono"
               placeholder="Nomor (INV-001)"
@@ -1394,14 +1395,14 @@ export default function SubledgerTab({ idToken, session }) {
       {showForm && canWrite && activeSubtab === 'payments' && (
         <form className="dash-form" onSubmit={handleCreatePayment}>
           <div className="dash-form-row-4">
-            <select
+            <AppSelect
               className="dash-select"
               value={payForm.direction}
               onChange={(e) => setPayForm((p) => ({ ...p, direction: e.target.value }))}
             >
               <option value="inbound">Inbound (Masuk)</option>
               <option value="outbound">Outbound (Keluar)</option>
-            </select>
+            </AppSelect>
             <input
               className="dash-input field-mono"
               placeholder="Nomor (PAY-001)"
@@ -1442,7 +1443,7 @@ export default function SubledgerTab({ idToken, session }) {
               value={payForm.payment_date}
               onChange={(e) => setPayForm((p) => ({ ...p, payment_date: e.target.value }))}
             />
-            <select
+            <AppSelect
               className="dash-select"
               value={payForm.method}
               onChange={(e) => setPayForm((p) => ({ ...p, method: e.target.value }))}
@@ -1451,7 +1452,7 @@ export default function SubledgerTab({ idToken, session }) {
               <option value="cash">Cash</option>
               <option value="card">Card</option>
               <option value="other">Other</option>
-            </select>
+            </AppSelect>
             <input
               className="dash-input"
               placeholder="Referensi transfer"

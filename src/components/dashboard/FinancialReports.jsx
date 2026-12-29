@@ -1,3 +1,4 @@
+import AppSelect from '../common/AppSelect'
 import { useCallback, useEffect, useState } from 'react'
 import {
   exportFinancialReportCsv,
@@ -204,7 +205,7 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
         <div className="finance-reports-filters">
           <label className="finance-field">
             <span>Periode Fiskal</span>
-            <select
+            <AppSelect
               value={selectedPeriodId}
               onChange={(e) => setSelectedPeriodId(e.target.value)}
               disabled={periodsLoading || periods.length === 0}
@@ -221,12 +222,12 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
                   </option>
                 ))
               )}
-            </select>
+            </AppSelect>
           </label>
 
           <label className="finance-field">
             <span>Mode Laporan</span>
-            <select
+            <AppSelect
               value={selectedMode}
               onChange={(e) => setSelectedMode(e.target.value)}
               aria-label="Pilih mode operasi laporan"
@@ -234,7 +235,7 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
               <option value="lean">Lean</option>
               <option value="growth">Growth</option>
               <option value="enterprise">Enterprise</option>
-            </select>
+            </AppSelect>
           </label>
         </div>
 

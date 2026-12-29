@@ -1,3 +1,4 @@
+import AppSelect from './AppSelect'
 import { useEffect, useRef, useState } from 'react'
 import { createAccount, createPeriod } from '../../services/apiService'
 
@@ -161,7 +162,7 @@ export default function QuickMasterModal({ mode, idToken, onClose, onCreated }) 
               </div>
               <div className="field">
                 <label className="field-label" htmlFor="qm-a-type">Tipe Akun</label>
-                <select
+                <AppSelect
                   id="qm-a-type"
                   className="dash-select"
                   value={accountForm.account_type}
@@ -172,7 +173,7 @@ export default function QuickMasterModal({ mode, idToken, onClose, onCreated }) 
                   <option value="equity">Equity</option>
                   <option value="revenue">Revenue</option>
                   <option value="expense">Expense</option>
-                </select>
+                </AppSelect>
               </div>
             </div>
             <div className="field">

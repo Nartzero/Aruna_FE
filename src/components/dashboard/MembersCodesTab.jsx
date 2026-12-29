@@ -1,3 +1,4 @@
+import AppSelect from '../common/AppSelect'
 import { displayLabel } from '../../utils/displayLabel'
 import { useCallback, useEffect, useState } from 'react'
 import {
@@ -384,7 +385,7 @@ export default function MembersCodesTab({ idToken }) {
               <label className="field-label" htmlFor="ap-role">
                 Peran Dasar (Global)
               </label>
-              <select
+              <AppSelect
                 id="ap-role"
                 className="dash-select"
                 value={approveForm.role}
@@ -395,7 +396,7 @@ export default function MembersCodesTab({ idToken }) {
                 <option value="staff">Staff</option>
                 <option value="supervisor">Supervisor</option>
                 <option value="admin">Admin</option>
-              </select>
+              </AppSelect>
               <span className="field-hint">
                 Ini hanya peran dasar/global akun (bukan pengganti RBAC divisi).
                 Akses detail per divisi (12 role/scope seperti viewer, maker, dll.)
