@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { askAIChat } from '../../services/apiService'
 import { formatMinorUnit } from '../../utils/money'
 import { getEffectiveRole } from '../../utils/rbac'
+import {
+  extractTransactionIds,
+  formatAiRupiah,
+  formatVersionLabel,
+  normalizeQueueItems,
+  parseAiStructuredResponse,
+} from '../../utils/parseAiResponse'
 
 const QUICK_PROMPTS = [
   'Ringkas kondisi laba & kas periode ini',
@@ -65,6 +72,176 @@ function formatFriendlyError(res) {
     return 'Layanan AI belum dikonfigurasi pada server saat ini.'
   }
   return res.error || 'Terjadi kendala saat memproses pertanyaan AI. Silakan coba lagi.'
+}
+
+function StructuredAiCard({ data, rawJson }) {
+  const [techOpen, setTechOpen] = useState(false)
+  const [copiedHash, setCopiedHash] = useState(false)
+
+  const auditFindings = data?.audit_findings
+  const findingsList = Array.isArray(data?.findings) ? data.findings : []
+  const queueItems = normalizeQueueItems(data?.journal_queue_status)
+  const forecast = data?.quarterly_forecast_1q
+  const baseForecast = forecast?.base || forecast?.scenarios?.base || forecast
+  const txIds = extractTransactionIds(data)
+  const sha256 = data?.data_sha256 || ''
+  const ruleVer = formatVersionLabel(data?.rule_version)
+
+  const hasAnomalies =
+    Boolean(auditFindings?.has_anomalies) ||
+    (Array.isArray(auditFindings?.items) && auditFindings.items.length > 0) ||
+    findingsList.length > 0
+
+  const auditNotes =
+    auditFindings?.notes ||
+    auditFindings?.summary ||
+    data?.executive_summary ||
+    (hasAnomalies
+      ? 'Ditemukan beberapa poin yang memerlukan peninjauan lebih lanjut.'
+      : 'Tidak ditemukan anomali pada data resmi periode ini.')
+
+  const inflow = baseForecast?.cash_inflow ?? baseForecast?.projected_inflow ?? baseForecast?.inflow
+  const outflow = baseForecast?.cash_outflow ?? baseForecast?.projected_outflow ?? baseForecast?.outflow
+  const netCf = baseForecast?.net_cashflow ?? baseForecast?.projected_net_cashflow
+  const endingCash = baseForecast?.projected_ending_cash ?? baseForecast?.ending_cash ?? baseForecast?.closing_cash
+  const hasForecastNumbers =
+    inflow !== undefined || outflow !== undefined || netCf !== undefined || endingCash !== undefined
+
+  async function handleCopyHash() {
+    if (!sha256) return
+    try {
+      await navigator.clipboard.writeText(sha256)
+      setCopiedHash(true)
+      window.setTimeout(() => setCopiedHash(false), 1500)
+    } catch {
+      // Abaikan bila clipboard dibatasi
+    }
+  }
+
+  return (
+    <div className="bi-ai-card">
+      {/* 1. Ringkasan Audit */}
+      <div className="bi-ai-section">
+        <div className="bi-ai-section-head">
+          <span className="bi-ai-section-title">Ringkasan Audit</span>
+          <span className={`bi-ai-badge ${hasAnomalies ? 'is-warn' : 'is-ok'}`}>
+            {hasAnomalies ? 'Perlu perhatian' : 'Tidak ada anomali'}
+          </span>
+        </div>
+        <p className="bi-ai-notes">{auditNotes}</p>
+        {findingsList.length > 0 && (
+          <ul className="bi-ai-findings-list">
+            {findingsList.slice(0, 5).map((f, i) => (
+              <li key={i}>
+                <strong>{f.title || f.category || 'Temuan'}</strong>
+                {f.description ? ` — ${f.description}` : ''}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* 2. Status Antrean Jurnal */}
+      {queueItems.length > 0 && (
+        <div className="bi-ai-section">
+          <div className="bi-ai-section-title">Status Antrean Jurnal</div>
+          <div className="bi-ai-queue-grid">
+            {queueItems.map((item) => (
+              <div key={item.label} className="bi-ai-queue-item">
+                <span>{item.label}</span>
+                <strong>{item.count}</strong>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 3. Proyeksi 1 Kuartal (base) */}
+      {hasForecastNumbers && (
+        <div className="bi-ai-section">
+          <div className="bi-ai-section-head">
+            <span className="bi-ai-section-title">Proyeksi 1 Kuartal (Estimasi Base)</span>
+          </div>
+          <div className="bi-ai-forecast-grid">
+            <div>
+              <span>Kas Masuk</span>
+              <strong>{formatAiRupiah(inflow ?? 0)}</strong>
+            </div>
+            <div>
+              <span>Kas Keluar</span>
+              <strong>{formatAiRupiah(outflow ?? 0)}</strong>
+            </div>
+            <div>
+              <span>Arus Kas Bersih</span>
+              <strong>{formatAiRupiah(netCf ?? 0)}</strong>
+            </div>
+            <div className="is-emphasis">
+              <span>Estimasi Kas Akhir</span>
+              <strong>{formatAiRupiah(endingCash ?? 0)}</strong>
+            </div>
+          </div>
+          {(forecast?.disclaimer || baseForecast?.disclaimer) && (
+            <p className="bi-ai-forecast-disclaimer">
+              {forecast?.disclaimer || baseForecast?.disclaimer}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* 4. Detail Teknis & Hash (Collapsed) */}
+      <div className="bi-ai-tech">
+        <button
+          type="button"
+          className="bi-ai-tech-toggle"
+          onClick={() => setTechOpen((prev) => !prev)}
+          aria-expanded={techOpen}
+        >
+          <span>{techOpen ? 'Sembunyikan Detail Teknis & Hash' : 'Lihat Detail Teknis & Hash'}</span>
+          <span aria-hidden="true">{techOpen ? '▴' : '▾'}</span>
+        </button>
+
+        {techOpen && (
+          <div className="bi-ai-tech-body">
+            {ruleVer && (
+              <div className="bi-ai-tech-row">
+                <span className="bi-ai-tech-label">Versi Aturan:</span>
+                <code>{ruleVer}</code>
+              </div>
+            )}
+            {sha256 && (
+              <div className="bi-ai-tech-row">
+                <span className="bi-ai-tech-label">data_sha256:</span>
+                <div className="bi-ai-hash-wrap">
+                  <code className="bi-ai-hash">{sha256}</code>
+                  <button
+                    type="button"
+                    className="bi-ai-copy-btn"
+                    onClick={() => void handleCopyHash()}
+                  >
+                    {copiedHash ? 'Disalin' : 'Salin'}
+                  </button>
+                </div>
+              </div>
+            )}
+            {txIds.length > 0 && (
+              <div className="bi-ai-tech-row">
+                <span className="bi-ai-tech-label">transaction_ids ({txIds.length}):</span>
+                <div className="bi-ai-tx-list">
+                  {txIds.map((id) => (
+                    <code key={id} className="bi-ai-hash">{id}</code>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="bi-ai-tech-row">
+              <span className="bi-ai-tech-label">Raw JSON:</span>
+              <pre className="bi-ai-raw-json">{rawJson}</pre>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
 }
 
 export default function BusinessInsightChat({
@@ -209,25 +386,40 @@ export default function BusinessInsightChat({
           <div className="bi-chat-empty">
             <strong>Tanyakan apa saja soal {periodName}</strong>
             <p>
-              Pilih salah satu pertanyaan cepat di atas atau tulis pertanyaan mengenai laba, kas,
+              Pilih pertanyaan cepat di atas atau tulis pertanyaan mengenai laba, kas,
               neraca, atau antrean jurnal periode aktif.
             </p>
           </div>
         ) : (
-          messages.map((m, idx) => (
-            <div key={idx} className={`bi-msg is-${m.role}`}>
-              <div className="bi-msg-meta">
-                {m.role === 'user' ? 'Anda' : m.role === 'error' ? 'Kendala AI' : 'Aruna AI'}
-                {m.rulesVersion ? ` · v${m.rulesVersion}` : ''}
+          messages.map((m, idx) => {
+            const parsed = m.role === 'ai' ? parseAiStructuredResponse(m.text) : null
+            const verLabel = m.role === 'ai' ? formatVersionLabel(m.rulesVersion || parsed?.data?.rule_version) : ''
+
+            return (
+              <div
+                key={idx}
+                className={`bi-msg is-${m.role} ${parsed?.isStructured ? 'is-structured' : ''}`}
+              >
+                <div className="bi-msg-meta">
+                  {m.role === 'user' ? 'Anda' : m.role === 'error' ? 'Kendala AI' : 'Aruna AI'}
+                  {verLabel ? ` · ${verLabel}` : ''}
+                </div>
+                {parsed?.isStructured ? (
+                  <StructuredAiCard data={parsed.data} rawJson={parsed.rawJson} />
+                ) : (
+                  <div className="bi-msg-body">{m.text}</div>
+                )}
               </div>
-              <div className="bi-msg-body">{m.text}</div>
-            </div>
-          ))
+            )
+          })
         )}
         {busy && (
           <div className="bi-msg is-ai is-loading" role="status">
             <div className="bi-msg-meta">Aruna AI</div>
-            <div className="bi-msg-body">Menganalisis konteks periode {periodName}...</div>
+            <div className="bi-msg-body bi-typing-row">
+              <span className="bi-spinner" aria-hidden="true" />
+              Menganalisis konteks periode {periodName}...
+            </div>
           </div>
         )}
         <div ref={endRef} />
@@ -250,6 +442,12 @@ export default function BusinessInsightChat({
           }
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              void handleSend(input)
+            }
+          }}
           disabled={!canUseAI || busy}
           aria-label="Pertanyaan untuk AI Audit"
         />
