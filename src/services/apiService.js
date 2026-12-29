@@ -303,6 +303,36 @@ export function resetForgotPassword({
   })
 }
 
+export function requestForgotPassword({ email }) {
+  return requestJson('/api/v1/auth/forgot-password/request', {
+    method: 'POST',
+    body: {
+      email: email.trim().toLowerCase(),
+    },
+  })
+}
+
+export function verifyForgotPasswordOTP({ email, otp }) {
+  return requestJson('/api/v1/auth/forgot-password/verify', {
+    method: 'POST',
+    body: {
+      email: email.trim().toLowerCase(),
+      otp: normalizeOtpCode(otp),
+    },
+  })
+}
+
+export function confirmForgotPassword({ email, resetToken, newPassword }) {
+  return requestJson('/api/v1/auth/forgot-password/confirm', {
+    method: 'POST',
+    body: {
+      email: email.trim().toLowerCase(),
+      reset_token: String(resetToken ?? '').trim(),
+      new_password: newPassword,
+    },
+  })
+}
+
 export function listMembers({ idToken, status = '' }) {
   return requestJson(`/api/v1/members${buildQuery({ status })}`, { idToken })
 }

@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
+  confirmForgotPassword,
   normalizeOtpCode,
-  requestForgotPasswordOTP,
-  resetForgotPassword,
+  requestForgotPassword,
+  verifyForgotPasswordOTP,
 } from '../services/apiService'
+
+const OTP_LENGTH = 5
+const DEFAULT_COOLDOWN_SECONDS = 60
 
 function EyeIcon({ visible }) {
   if (visible) {
@@ -64,6 +68,40 @@ function ArrowLeftIcon() {
   )
 }
 
+function friendlyErrorMessage(res, fallback) {
+  const status = res?.status || 0
+  const msg = String(res?.error || '').trim()
+
+  if (res?.networkError) {
+    return 'Koneksi ke server sedang bermasalah. Pastikan jaringan Anda stabil lalu coba lagi.'
+  }
+  if (status === 429) {
+    if (msg.toLowerCase().includes('percobaan otp')) {
+      return 'Terlalu banyak percobaan OTP salah. Silakan kirim ulang kode OTP baru.'
+    }
+    if (msg.toLowerCase().includes('harian')) {
+      return 'Batas permintaan reset kata sandi harian telah tercapai. Silakan coba lagi besok.'
+    }
+    return msg || 'Terlalu banyak permintaan. Silakan tunggu beberapa saat sebelum mencoba lagi.'
+  }
+  if (msg.toLowerCase().includes('kedaluwarsa') || msg.toLowerCase().includes('expired')) {
+    return 'Kode OTP sudah kedaluwarsa. Silakan tekan "Kirim ulang kode" untuk mendapatkan kode baru.'
+  }
+  if (msg.toLowerCase().includes('sudah pernah digunakan')) {
+    return 'Kode OTP ini sudah pernah digunakan. Silakan minta kode baru.'
+  }
+  if (status === 401 && msg.toLowerCase().includes('otp')) {
+    return msg
+  }
+  if (status === 401 && msg.toLowerCase().includes('token')) {
+    return 'Sesi verifikasi reset sudah tidak berlaku. Silakan ulangi dari awal.'
+  }
+  if (status === 403 && msg.toLowerCase().includes('otp')) {
+    return 'Kode OTP tidak ditemukan atau sudah tidak berlaku. Silakan kirim ulang kode.'
+  }
+  return msg || fallback
+}
+
 export default function ForgotPasswordCard({
   accessType,
   initialEmail = '',
@@ -71,10 +109,11 @@ export default function ForgotPasswordCard({
   onBackToLogin,
   onResetSuccess,
 }) {
-  const [step, setStep] = useState('request') // 'request' | 'reset'
+  const [step, setStep] = useState('email') // 'email' | 'otp' | 'password'
   const [email, setEmail] = useState(initialEmail)
-  const [challengeData, setChallengeData] = useState(null)
-  const [otp, setOtp] = useState('')
+  const [digits, setDigits] = useState(() => Array(OTP_LENGTH).fill(''))
+  // resetToken is kept strictly in React memory state — NEVER persisted to localStorage/sessionStorage.
+  const [resetToken, setResetToken] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [cooldown, setCooldown] = useState(0)
@@ -85,6 +124,7 @@ export default function ForgotPasswordCard({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const inputRefs = useRef([])
 
   const isOperator = accessType === 'operator'
   const roleLabel = isOperator ? 'Operator' : 'Pengguna'
@@ -97,9 +137,18 @@ export default function ForgotPasswordCard({
     return () => window.clearInterval(timer)
   }, [cooldown])
 
-  async function issueOtp() {
+  useEffect(() => {
+    if (step === 'otp') {
+      inputRefs.current[0]?.focus()
+    }
+  }, [step])
+
+  const otpCode = digits.join('')
+
+  async function sendResetCode({ isResend = false } = {}) {
+    const cleanEmail = email.trim().toLowerCase()
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(email.trim())) {
+    if (!emailRegex.test(cleanEmail)) {
       setError('Masukkan alamat email yang valid.')
       return false
     }
@@ -107,49 +156,108 @@ export default function ForgotPasswordCard({
     setError('')
     setNotice('')
     setIsSubmitting(true)
-    const res = await requestForgotPasswordOTP({ email })
+    const res = await requestForgotPassword({ email: cleanEmail })
     setIsSubmitting(false)
 
-    if (!res.ok || !res.data?.challenge_id) {
-      setError(res.error || 'Gagal mengirim kode OTP ke email Anda.')
+    if (!res.ok) {
+      setError(friendlyErrorMessage(res, 'Gagal mengirim permintaan kode OTP.'))
       return false
     }
 
-    setChallengeData({
-      challengeId: res.data.challenge_id,
-      emailMasked: res.data.email_masked || email.trim().toLowerCase(),
-      expiresAt: res.data.expires_at,
-    })
-    setCooldown(Math.max(0, Number(res.data.resend_available_in) || 30))
-    setNotice(`Kode OTP 5 digit telah dikirim ke ${res.data.email_masked || email.trim()}.`)
-    setStep('reset')
+    setCooldown(Math.max(0, Number(res.data?.resend_available_in) || DEFAULT_COOLDOWN_SECONDS))
+    setNotice(
+      res.data?.message || 'Jika email terdaftar, kode OTP telah dikirim.',
+    )
+    if (isResend) {
+      setDigits(Array(OTP_LENGTH).fill(''))
+      inputRefs.current[0]?.focus()
+    } else {
+      setDigits(Array(OTP_LENGTH).fill(''))
+      setResetToken('')
+      setStep('otp')
+    }
     return true
   }
 
-  async function handleRequestOtp(event) {
+  async function handleRequestSubmit(event) {
     event.preventDefault()
-    await issueOtp()
+    await sendResetCode({ isResend: false })
   }
 
   function handleChangeEmail() {
-    setStep('request')
-    setChallengeData(null)
-    setOtp('')
+    setStep('email')
+    setDigits(Array(OTP_LENGTH).fill(''))
+    setResetToken('')
     setNewPassword('')
     setConfirmPassword('')
     setError('')
     setNotice('')
   }
 
-  async function handleResetSubmit(event) {
+  function handleDigitChange(index, rawValue) {
+    const cleaned = normalizeOtpCode(rawValue)
+    if (error) setError('')
+
+    if (cleaned.length > 1) {
+      const next = Array(OTP_LENGTH).fill('')
+      for (let i = 0; i < OTP_LENGTH && i < cleaned.length; i += 1) {
+        next[i] = cleaned[i]
+      }
+      setDigits(next)
+      const focusIdx = Math.min(cleaned.length, OTP_LENGTH - 1)
+      inputRefs.current[focusIdx]?.focus()
+      return
+    }
+
+    const next = [...digits]
+    next[index] = cleaned
+    setDigits(next)
+
+    if (cleaned && index < OTP_LENGTH - 1) {
+      inputRefs.current[index + 1]?.focus()
+    }
+  }
+
+  function handleDigitKeyDown(index, event) {
+    if (event.key === 'Backspace' && !digits[index] && index > 0) {
+      const next = [...digits]
+      next[index - 1] = ''
+      setDigits(next)
+      inputRefs.current[index - 1]?.focus()
+    }
+  }
+
+  async function handleVerifyOtpSubmit(event) {
     event.preventDefault()
     setError('')
 
-    const cleanOtp = normalizeOtpCode(otp)
-    if (cleanOtp.length !== 5) {
+    const cleanOtp = normalizeOtpCode(otpCode)
+    if (cleanOtp.length !== OTP_LENGTH) {
       setError('Masukkan 5 digit kode OTP yang dikirim ke email Anda.')
       return
     }
+
+    setIsSubmitting(true)
+    const res = await verifyForgotPasswordOTP({
+      email: email.trim().toLowerCase(),
+      otp: cleanOtp,
+    })
+    setIsSubmitting(false)
+
+    if (!res.ok || !res.data?.reset_token) {
+      setError(friendlyErrorMessage(res, 'Kode OTP tidak valid atau sudah kedaluwarsa.'))
+      return
+    }
+
+    setResetToken(res.data.reset_token)
+    setDigits(Array(OTP_LENGTH).fill(''))
+    setNotice('Kode OTP terverifikasi. Silakan buat kata sandi baru Anda.')
+    setStep('password')
+  }
+
+  async function handleConfirmSubmit(event) {
+    event.preventDefault()
+    setError('')
 
     const failedRule = passwordRules.find((rule) => !rule.test(newPassword))
     if (failedRule) {
@@ -163,23 +271,32 @@ export default function ForgotPasswordCard({
     }
 
     setIsSubmitting(true)
-    const res = await resetForgotPassword({
-      challengeId: challengeData?.challengeId || '',
-      email,
-      otp: cleanOtp,
+    const res = await confirmForgotPassword({
+      email: email.trim().toLowerCase(),
+      resetToken,
       newPassword,
     })
     setIsSubmitting(false)
 
     if (!res.ok) {
-      setError(res.error || 'Gagal memperbarui kata sandi.')
+      setError(friendlyErrorMessage(res, 'Gagal memperbarui kata sandi.'))
+      if (res.status === 401 || res.status === 403) {
+        setResetToken('')
+        setStep('email')
+      }
       return
     }
 
-    onResetSuccess?.({
+    // Clear token from memory right away and hand off to AuthPage for direct auto-login.
+    setResetToken('')
+    await onResetSuccess?.({
       email: email.trim().toLowerCase(),
+      newPassword,
+      data: res.data,
     })
   }
+
+  const stepIndex = step === 'email' ? 1 : step === 'otp' ? 2 : 3
 
   return (
     <main className="page">
@@ -211,30 +328,42 @@ export default function ForgotPasswordCard({
             Lupa Kata Sandi
           </h1>
           <p className="auth-subtitle">
-            {step === 'request'
-              ? 'Masukkan email terdaftar Anda. Kami akan mengirimkan kode OTP 5 digit melalui Resend.'
-              : 'Masukkan kode OTP 5 digit dari email Anda dan tentukan kata sandi baru.'}
+            {step === 'email'
+              ? 'Masukkan email akun Anda untuk menerima kode verifikasi OTP 5 digit.'
+              : step === 'otp'
+                ? 'Masukkan kode OTP 5 digit yang telah kami kirim ke email Anda.'
+                : 'Buat kata sandi baru yang kuat. Anda akan langsung masuk ke dashboard tanpa OTP kedua.'}
           </p>
         </div>
 
         <div className="reset-steps" aria-label="Tahapan reset kata sandi">
           <div
             className={`reset-step-pill ${
-              step === 'request' ? 'active' : 'done'
+              stepIndex === 1 ? 'active' : 'done'
             }`}
           >
             <span className="reset-step-num" aria-hidden="true">
-              {step === 'reset' ? '✓' : '1'}
+              {stepIndex > 1 ? '✓' : '1'}
             </span>
-            <span>Kirim OTP Email</span>
+            <span>Email</span>
           </div>
           <div
-            className={`reset-step-pill ${step === 'reset' ? 'active' : ''}`}
+            className={`reset-step-pill ${
+              stepIndex === 2 ? 'active' : stepIndex > 2 ? 'done' : ''
+            }`}
           >
             <span className="reset-step-num" aria-hidden="true">
-              2
+              {stepIndex > 2 ? '✓' : '2'}
             </span>
-            <span>Verifikasi & Sandi Baru</span>
+            <span>OTP</span>
+          </div>
+          <div
+            className={`reset-step-pill ${stepIndex === 3 ? 'active' : ''}`}
+          >
+            <span className="reset-step-num" aria-hidden="true">
+              3
+            </span>
+            <span>Sandi Baru</span>
           </div>
         </div>
 
@@ -250,8 +379,8 @@ export default function ForgotPasswordCard({
           </p>
         )}
 
-        {step === 'request' ? (
-          <form className="auth-form" onSubmit={handleRequestOtp} noValidate>
+        {step === 'email' && (
+          <form className="auth-form" onSubmit={handleRequestSubmit} noValidate>
             <div className="field">
               <label className="field-label" htmlFor="fp-email">
                 Email Akun Terdaftar
@@ -272,24 +401,30 @@ export default function ForgotPasswordCard({
                 required
               />
               <span className="field-hint">
-                Kode OTP hanya berlaku satu kali dan memiliki batas waktu kedaluwarsa.
+                Demi keamanan, respons selalu bersifat netral dan kode OTP hanya berlaku satu kali.
               </span>
             </div>
 
             <button
               type="submit"
               className="submit-button"
-              disabled={isSubmitting}
+              disabled={isSubmitting || cooldown > 0}
             >
-              {isSubmitting ? 'Mengirim OTP...' : 'Kirim Kode OTP'}
+              {isSubmitting
+                ? 'Mengirim kode...'
+                : cooldown > 0
+                  ? `Tunggu ${cooldown} detik`
+                  : 'Kirim Kode OTP'}
             </button>
           </form>
-        ) : (
-          <form className="auth-form" onSubmit={handleResetSubmit} noValidate>
+        )}
+
+        {step === 'otp' && (
+          <form className="auth-form" onSubmit={handleVerifyOtpSubmit} noValidate>
             <div className="field">
               <div className="field-label-row">
-                <label className="field-label" htmlFor="fp-otp">
-                  Kode OTP 5 Digit ({challengeData?.emailMasked})
+                <label className="field-label" htmlFor="fp-otp-0">
+                  Kode OTP 5 Digit
                 </label>
                 <button
                   type="button"
@@ -300,37 +435,55 @@ export default function ForgotPasswordCard({
                   Ubah email
                 </button>
               </div>
-              <input
-                id="fp-otp"
-                name="otp"
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={5}
-                className="field-input field-mono"
-                placeholder="00000"
-                autoComplete="one-time-code"
-                value={otp}
-                onChange={(e) => {
-                  setOtp(normalizeOtpCode(e.target.value))
-                  if (error) setError('')
-                }}
-                disabled={isSubmitting}
-                required
-              />
+              <div className="otp-grid" role="group" aria-label="Masukkan 5 digit kode OTP">
+                {digits.map((digit, index) => (
+                  <input
+                    key={index}
+                    id={`fp-otp-${index}`}
+                    ref={(el) => {
+                      inputRefs.current[index] = el
+                    }}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={OTP_LENGTH}
+                    className="otp-digit-input field-mono"
+                    value={digit}
+                    onChange={(e) => handleDigitChange(index, e.target.value)}
+                    onKeyDown={(e) => handleDigitKeyDown(index, e)}
+                    disabled={isSubmitting}
+                    aria-label={`Digit ${index + 1}`}
+                    autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                  />
+                ))}
+              </div>
               <div className="otp-meta">
                 <span>Cek kotak masuk atau folder spam email Anda.</span>
                 <button
                   type="button"
                   className="text-link-button"
-                  onClick={issueOtp}
+                  onClick={() => sendResetCode({ isResend: true })}
                   disabled={cooldown > 0 || isSubmitting}
                 >
-                  {cooldown > 0 ? `Kirim ulang (${cooldown}d)` : 'Kirim ulang OTP'}
+                  {cooldown > 0
+                    ? `Kirim ulang kode (${cooldown}d)`
+                    : 'Kirim ulang kode'}
                 </button>
               </div>
             </div>
 
+            <button
+              type="submit"
+              className="submit-button"
+              disabled={isSubmitting || otpCode.length !== OTP_LENGTH}
+            >
+              {isSubmitting ? 'Memverifikasi...' : 'Verifikasi Kode OTP'}
+            </button>
+          </form>
+        )}
+
+        {step === 'password' && (
+          <form className="auth-form" onSubmit={handleConfirmSubmit} noValidate>
             <div className="field">
               <label className="field-label" htmlFor="fp-newPassword">
                 Kata Sandi Baru
@@ -429,7 +582,7 @@ export default function ForgotPasswordCard({
               className="submit-button"
               disabled={isSubmitting}
             >
-              {isSubmitting ? 'Memperbarui...' : 'Perbarui Kata Sandi'}
+              {isSubmitting ? 'Menyimpan & masuk...' : 'Simpan Kata Sandi & Masuk'}
             </button>
           </form>
         )}

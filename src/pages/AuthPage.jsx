@@ -746,19 +746,61 @@ export default function AuthPage({
           setShowForgotPassword(false)
           setError('')
         }}
-        onResetSuccess={({ email }) => {
-          setShowForgotPassword(false)
-          setMode('login')
-          setError('')
-          setForm((prev) => ({
-            ...prev,
-            email,
-            password: '',
-            confirmPassword: '',
-          }))
-          setNotice(
-            'Kata sandi berhasil diperbarui. Silakan masuk untuk menerima kode OTP email.',
-          )
+        onResetSuccess={async ({ email, newPassword, data }) => {
+          // Auto-login immediately using the new password WITHOUT triggering a second login OTP.
+          // Backend /forgot-password/confirm already verified the OTP and set the HttpOnly session cookie.
+          onAuthFlowChange?.(true)
+          try {
+            const loginResult = await loginAccount({ email, password: newPassword })
+            const member = data?.member ?? null
+            const company = data?.company ?? null
+            const userProfile = data?.user ?? loginResult.profile
+            const resolvedCompanyId = company?.id || member?.company_id || ''
+            const resolvedMode =
+              company?.operating_mode ||
+              member?.operating_mode ||
+              getSavedCompanyMode(resolvedCompanyId) ||
+              'lean'
+            if (resolvedCompanyId && resolvedMode) {
+              saveCompanyMode(resolvedCompanyId, resolvedMode)
+            }
+            const resolvedAccess =
+              data?.access_type ||
+              (member?.role === 'admin' ? 'operator' : accessType || 'pengguna')
+
+            setShowForgotPassword(false)
+            setForm(INITIAL_FORM)
+            setError('')
+            onAuthenticated?.({
+              user: loginResult.user,
+              profile: userProfile,
+              idToken: loginResult.idToken,
+              accessType: resolvedAccess,
+              companyId: resolvedCompanyId,
+              operatingMode: resolvedMode,
+              companyName: company?.name || '',
+              backendStatus: member?.status === 'active' ? 'verified' : 'pending',
+              backendMessage:
+                member?.status === 'active'
+                  ? ''
+                  : 'Permintaan bergabung terkirim. Menunggu persetujuan Operator/Admin.',
+              member,
+            })
+          } catch {
+            // Graceful fallback if auto-login fails due to transient network error.
+            setShowForgotPassword(false)
+            setMode('login')
+            setError('')
+            setForm((prev) => ({
+              ...prev,
+              email,
+              password: '',
+              confirmPassword: '',
+            }))
+            setNotice('Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda.')
+          } finally {
+            onAuthFlowChange?.(false)
+          }
         }}
       />
     )
