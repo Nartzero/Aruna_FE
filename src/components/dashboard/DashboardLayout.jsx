@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   checkBackendHealth,
   getAITraceRules,
+  getCompanyOperatingMode,
+  listChangeRequests,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -11,6 +13,7 @@ import { formatDateID } from '../../utils/money'
 import {
   NAV_ITEMS,
   canAccessNavItem,
+  getAccessibleSubledgerTabs,
   getEffectiveRole,
   getOperatingMode,
   getRoleDisplayLabel,
@@ -61,6 +64,8 @@ export default function DashboardLayout({
   const [copiedToken, setCopiedToken] = useState(false)
   const [notifications, setNotifications] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
+  const [pendingJournalCR, setPendingJournalCR] = useState(0)
+  const [pendingSubledgerCR, setPendingSubledgerCR] = useState(0)
   const [notifOpen, setNotifOpen] = useState(false)
   const notifRef = useRef(null)
   const notifButtonRef = useRef(null)
@@ -96,13 +101,28 @@ export default function DashboardLayout({
 
   const loadOperatingMode = useCallback(async () => {
     const role = getEffectiveRole(session)
-    if (!session.idToken || role === 'executive' || role === 'pending') return
-    const res = await getAITraceRules(session.idToken)
-    if (res.ok && res.data?.operating_mode) {
-      const nextMode = getOperatingMode(session, res.data.operating_mode)
-      const companyId = session?.companyId || session?.member?.company_id || ''
-      saveCompanyMode(companyId, nextMode)
-      setOperatingMode(nextMode)
+    const companyId = session?.companyId || session?.member?.company_id || ''
+    if (!session.idToken || role === 'pending') return
+
+    let fetchedMode = ''
+    if (companyId) {
+      const modeRes = await getCompanyOperatingMode({
+        idToken: session.idToken,
+        companyId,
+      })
+      if (modeRes.ok && modeRes.data?.operating_mode) {
+        fetchedMode = String(modeRes.data.operating_mode).trim().toLowerCase()
+      }
+    }
+    if (!fetchedMode && (role === 'admin' || role === 'supervisor')) {
+      const rulesRes = await getAITraceRules(session.idToken)
+      if (rulesRes.ok && rulesRes.data?.operating_mode) {
+        fetchedMode = String(rulesRes.data.operating_mode).trim().toLowerCase()
+      }
+    }
+    if (fetchedMode === 'lean' || fetchedMode === 'growth' || fetchedMode === 'enterprise') {
+      saveCompanyMode(companyId, fetchedMode)
+      setOperatingMode(fetchedMode)
     }
   }, [session])
 
@@ -113,20 +133,33 @@ export default function DashboardLayout({
       setNotifications(Array.isArray(res.data.items) ? res.data.items : [])
       setUnreadCount(Number(res.data.unread_count || 0))
     }
-  }, [session.idToken])
+    const role = getEffectiveRole(session)
+    if (role === 'admin' || role === 'supervisor') {
+      const crRes = await listChangeRequests({
+        idToken: session.idToken,
+        status: 'PENDING_ADMIN_APPROVAL',
+      })
+      if (crRes.ok && Array.isArray(crRes.data)) {
+        const jCount = crRes.data.filter((x) => x.entity_type === 'journal').length
+        const sCount = crRes.data.filter((x) => x.entity_type !== 'journal').length
+        setPendingJournalCR(jCount)
+        setPendingSubledgerCR(sCount)
+      }
+    }
+  }, [session])
 
   const refreshStatus = useCallback(async () => {
     setLoadingStatus(true)
     const h = await checkBackendHealth()
     setHealth(h)
+    await loadOperatingMode()
     setLoadingStatus(false)
-  }, [])
+  }, [loadOperatingMode])
 
   useEffect(() => {
     const id = window.setTimeout(() => {
       void refreshStatus()
       void loadNotifications()
-      void loadOperatingMode()
     }, 0)
     let timer
     function scheduleNotifications() {
@@ -134,19 +167,28 @@ export default function DashboardLayout({
       if (document.visibilityState !== 'visible') return
       timer = window.setTimeout(() => {
         void loadNotifications()
+        void loadOperatingMode()
         scheduleNotifications()
       }, 60000 + Math.random() * 15000)
     }
     function handleVisibility() {
-      if (document.visibilityState === 'visible') void loadNotifications()
+      if (document.visibilityState === 'visible') {
+        void loadNotifications()
+        void loadOperatingMode()
+      }
       scheduleNotifications()
+    }
+    function handleFocus() {
+      void loadOperatingMode()
     }
     scheduleNotifications()
     document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('focus', handleFocus)
     return () => {
       window.clearTimeout(id)
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('focus', handleFocus)
     }
   }, [refreshStatus, loadNotifications, loadOperatingMode])
 
@@ -193,7 +235,14 @@ export default function DashboardLayout({
     }
     if (itemId === 'executive') return 'LOCKED'
     if (itemId === 'rbac_requests' && !isAdmin) return 'Ajukan'
-    if (isSupervisor && itemId === 'subledger') return 'RO'
+    if (itemId === 'journals' && pendingJournalCR > 0) {
+      return `${pendingJournalCR} ACC`
+    }
+    if (itemId === 'subledger') {
+      if (pendingSubledgerCR > 0) return `${pendingSubledgerCR} ACC`
+      const hasWrite = getAccessibleSubledgerTabs(session).some((t) => t.canWrite)
+      return hasWrite ? '' : 'RO'
+    }
     if (isSupervisor && (itemId === 'cashflow' || itemId === 'audit')) return 'Review'
     return ''
   }
@@ -315,9 +364,7 @@ export default function DashboardLayout({
           </div>
           {navGroups.map((group) => (
             <div key={group.id} className="dash-nav-group">
-              {!/^kelompok\s*\d/i.test(group.label || '') && group.id !== 'period_audit' && (
-                <div className="dash-nav-group-label">{group.label}</div>
-              )}
+              <div className="dash-nav-group-label">{group.id === 'period_audit' ? 'Produk Keuangan' : group.label}</div>
               {group.items.map((item) => {
                 const badge = getNavBadge(item.id)
                 return (
@@ -464,7 +511,7 @@ export default function DashboardLayout({
         <main className="dash-content">
           <Suspense fallback={<div className="empty-state" role="status">Memuat halaman...</div>}>
           {activeTab === 'finance' && (
-            <FinanceOverview session={session} operatingMode={operatingMode} onNavigate={handleNavigate} initialView={financeView} onViewChange={setFinanceView} key={financeView} />
+            <FinanceOverview session={session} operatingMode={operatingMode} onNavigate={handleNavigate} initialView={financeView} key={financeView} />
           )}
           {activeTab === 'journals' && (
             <JournalsTab idToken={session.idToken} session={session} />

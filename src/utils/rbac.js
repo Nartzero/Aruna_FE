@@ -173,10 +173,10 @@ export const NAV_ITEMS = [
   {
     id: 'members',
     group: 'admin',
-    label: 'Anggota & Rotasi Kode',
+    label: 'Manajemen Anggota',
     tab: 'members',
-    title: 'Anggota & Rotasi Kode',
-    sub: 'Manajemen anggota, permintaan ubah nama, dan rotasi kode perusahaan.',
+    title: 'Manajemen Anggota',
+    sub: 'Setujui anggota baru, atur peran dasar (global), permintaan ubah nama, dan cabut akses.',
     modes: ['lean', 'growth', 'enterprise'],
   },
   {
@@ -200,8 +200,22 @@ export const NAV_ITEMS = [
   },
 ]
 
+function isDelegationExpired(session) {
+  const expiresAt = session?.member?.expires_at || session?.member?.delegation_expires_at
+  if (!expiresAt) return false
+  const ms = Date.parse(expiresAt)
+  return Number.isFinite(ms) && ms <= Date.now()
+}
+
+function getActivePermissions(session) {
+  if (isDelegationExpired(session)) return []
+  return Array.isArray(session?.member?.permissions) ? session.member.permissions : []
+}
+
 export function getMemberStatus(session) {
   if (!session) return 'pending'
+  const rawStatus = String(session.member?.status || '').trim().toLowerCase()
+  if (rawStatus === 'revoked' || rawStatus === 'inactive') return rawStatus
   if (session.member?.status) return session.member.status
   if (session.backendStatus === 'pending') return 'pending'
   if (session.backendStatus === 'verified') return 'active'
@@ -306,21 +320,37 @@ export function hasPermission(session, permission) {
   return false
 }
 
+function normalizeScopes(scopes) {
+  if (!Array.isArray(scopes)) return []
+  return scopes
+    .map((s) => String(s ?? '').trim().toLowerCase())
+    .filter((s) => ALL_SCOPES.includes(s))
+}
+
 export function getEffectiveScopes(session) {
   const role = getEffectiveRole(session)
   if (role === 'admin') return ALL_SCOPES
-  if (role === 'supervisor') return ALL_SCOPES
-  if (role === 'staff' && Array.isArray(session?.member?.scopes)) {
-    return session.member.scopes.filter((s) => ALL_SCOPES.includes(s))
+  if (role === 'supervisor') {
+    if (isDelegationExpired(session)) return []
+    const raw = normalizeScopes(session?.member?.scopes)
+    return raw.length > 0 ? raw : ALL_SCOPES
+  }
+  if (role === 'staff') {
+    return normalizeScopes(session?.member?.scopes)
   }
   return []
 }
 
 export function hasScope(session, scope) {
   const role = getEffectiveRole(session)
+  const target = String(scope ?? '').trim().toLowerCase()
   if (role === 'admin') return true
+  if (role === 'supervisor') {
+    if (isDelegationExpired(session)) return false
+    return getEffectiveScopes(session).includes(target)
+  }
   if (role !== 'staff') return false
-  return getEffectiveScopes(session).includes(scope)
+  return getEffectiveScopes(session).includes(target)
 }
 
 export function getRoleDisplayLabel(session) {
@@ -348,35 +378,68 @@ export function getRolePillClass(session) {
   return 'role-pill-pending'
 }
 
+export const SUBLEDGER_TAB_SCOPES = {
+  documents: ['sales', 'procurement'],
+  payments: ['treasury'],
+  parties: ['sales', 'procurement'],
+  assets: ['assets'],
+}
+
 /**
  * Mengembalikan daftar sub-tab Sub-Ledger yang boleh diakses beserta izin tulisnya.
+ * - Admin / Owner: seluruh 4 tab, canWrite = true.
+ * - Supervisor: seluruh 4 tab (sesuai kontrak approval & koreksi), canWrite = !expired && !viewer.
+ * - Staff: hanya tab sesuai scope operasional (sales, procurement, treasury, assets).
+ *   Tab Pihak (Parties) tetap terlihat RO bagi Staff treasury/assets untuk kebutuhan lookup.
  */
+/**
+ * Menentukan apakah `role_scope: "viewer"` merupakan delegasi RBAC ketat eksplisit
+ * (memiliki `role_id` atau `permissions`), bukan default legacy pada akun Staff
+ * dengan `scopes` operasional seperti `["sales"]`.
+ */
+export function isStrictViewerDelegation(session) {
+  if (getRoleScope(session) !== 'viewer') return false
+  const member = session?.member
+  const hasRoleId = Boolean(String(member?.role_id || '').trim())
+  const hasPerms = Array.isArray(member?.permissions) && member.permissions.length > 0
+  return hasRoleId || hasPerms
+}
+
+export function needsMakerUpgrade(session) {
+  return isStrictViewerDelegation(session)
+}
+
 export function getAccessibleSubledgerTabs(session) {
   const role = getEffectiveRole(session)
   if (role === 'pending' || role === 'executive') return []
 
   if (role === 'admin') {
     return [
-      { id: 'documents', label: 'Dokumen AR/AP', canWrite: true },
-      { id: 'payments', label: 'Pembayaran', canWrite: true },
-      { id: 'parties', label: 'Pihak (Parties)', canWrite: true },
-      { id: 'assets', label: 'Aset Tetap', canWrite: true },
+      { id: 'documents', label: 'Dokumen AR/AP', canWrite: true, canCreate: true },
+      { id: 'payments', label: 'Pembayaran', canWrite: true, canCreate: true },
+      { id: 'parties', label: 'Pihak (Parties)', canWrite: true, canCreate: true },
+      { id: 'assets', label: 'Aset Tetap', canWrite: true, canCreate: true },
     ]
   }
 
   if (role === 'supervisor') {
+    const expired = isDelegationExpired(session)
+    const isViewer = isStrictViewerDelegation(session)
+    const isInactive = getMemberStatus(session) !== 'active'
+    const canSupervisorWrite = !expired && !isViewer && !isInactive
     return [
-      { id: 'documents', label: 'Dokumen AR/AP', canWrite: false },
-      { id: 'payments', label: 'Pembayaran', canWrite: false },
-      { id: 'parties', label: 'Pihak (Parties)', canWrite: false },
-      { id: 'assets', label: 'Aset Tetap', canWrite: false },
+      { id: 'documents', label: 'Dokumen AR/AP', canWrite: canSupervisorWrite, canCreate: canSupervisorWrite },
+      { id: 'payments', label: 'Pembayaran', canWrite: canSupervisorWrite, canCreate: canSupervisorWrite },
+      { id: 'parties', label: 'Pihak (Parties)', canWrite: canSupervisorWrite, canCreate: canSupervisorWrite },
+      { id: 'assets', label: 'Aset Tetap', canWrite: canSupervisorWrite, canCreate: canSupervisorWrite },
     ]
   }
 
-  // Staff: disesuaikan ketat dengan scopes operasional atau division/permissions v2.0.
+  // Staff: disesuaikan dengan scopes operasional awal atau division/permissions v2.0
+  // (baik mode lean, growth, maupun enterprise).
   const scopes = getEffectiveScopes(session)
   const division = getUserDivision(session)
-  const perms = Array.isArray(session?.member?.permissions) ? session.member.permissions : []
+  const perms = getActivePermissions(session)
   const tabs = []
   const canSales =
     scopes.includes('sales') ||
@@ -394,21 +457,31 @@ export function getAccessibleSubledgerTabs(session) {
     scopes.includes('assets') ||
     division === 'operations_assets' ||
     perms.some((p) => p.startsWith('operations_assets:'))
-  const isViewer = getRoleScope(session) === 'viewer'
+  const expired = isDelegationExpired(session)
+  const isViewer = isStrictViewerDelegation(session)
+  const isInactive = getMemberStatus(session) !== 'active'
+  const canStaffWrite = !expired && !isViewer && !isInactive
+  const hasAnyOperationalScope = canSales || canProc || canTreasury || canAssets
 
   if (canSales || canProc) {
-    tabs.push({ id: 'documents', label: 'Dokumen AR/AP', canWrite: !isViewer })
+    tabs.push({ id: 'documents', label: 'Dokumen AR/AP', canWrite: canStaffWrite, canCreate: canStaffWrite })
   }
   if (canTreasury) {
-    tabs.push({ id: 'payments', label: 'Pembayaran', canWrite: !isViewer })
+    tabs.push({ id: 'payments', label: 'Pembayaran', canWrite: canStaffWrite, canCreate: canStaffWrite })
   }
-  if (canSales || canProc || canTreasury || canAssets) {
-    tabs.push({ id: 'parties', label: 'Pihak (Parties)', canWrite: false })
+  if (hasAnyOperationalScope) {
+    const canWriteParties = canStaffWrite && (canSales || canProc)
+    tabs.push({ id: 'parties', label: 'Pihak (Parties)', canWrite: canWriteParties, canCreate: canWriteParties })
   }
   if (canAssets) {
-    tabs.push({ id: 'assets', label: 'Aset Tetap', canWrite: !isViewer })
+    tabs.push({ id: 'assets', label: 'Aset Tetap', canWrite: canStaffWrite, canCreate: canStaffWrite })
   }
   return tabs
+}
+
+export function canWriteSubledgerTab(session, tabId) {
+  const tab = getAccessibleSubledgerTabs(session).find((t) => t.id === tabId)
+  return Boolean(tab?.canWrite)
 }
 
 export function getAllowedDocTypes(session) {
@@ -443,13 +516,140 @@ export function getAllowedDocTypes(session) {
 export function getJournalPermissions(session) {
   const role = getEffectiveRole(session)
   const roleScope = getRoleScope(session)
-  const isViewer = roleScope === 'viewer'
+  const expired = isDelegationExpired(session)
+  const isInactive = getMemberStatus(session) !== 'active'
+  const isViewer = !expired && isStrictViewerDelegation(session)
+  const isChecker = !expired && roleScope === 'checker'
+  const activeStaff = role === 'staff' && !isInactive && !expired && !isViewer && !isChecker
+  const activeSupervisor = role === 'supervisor' && !isInactive && !expired && !isViewer
   return {
     canView: role === 'admin' || role === 'supervisor' || role === 'staff',
-    canCreate: role === 'admin' || (role === 'staff' && !isViewer),
-    canSubmit: role === 'admin' || (role === 'staff' && !isViewer),
-    canApprove: role === 'admin' || role === 'supervisor' || roleScope === 'checker',
+    canCreate: role === 'admin' || activeSupervisor || activeStaff,
+    canSubmit: role === 'admin' || activeSupervisor || activeStaff,
+    canApprove: role === 'admin' || role === 'supervisor' || isChecker,
+    canProposeChange: activeSupervisor,
+    canReviewChangeRequests: role === 'admin',
+    canDeleteDirect: role === 'admin',
+    canDeleteDraft: role === 'admin' || activeSupervisor || activeStaff,
     canReverse: role === 'admin',
+  }
+}
+
+export function isPendingAdminApprovalStatus(status) {
+  return String(status || '').trim().toUpperCase() === 'PENDING_ADMIN_APPROVAL'
+}
+
+export const WORKFLOW_STATUS_LABELS = {
+  draft: 'Draft',
+  pending_supervisor_review: 'Menunggu ACC Supervisor',
+  pending_supervisor_approval: 'Menunggu ACC Supervisor',
+  needs_revision: 'Perlu Revisi',
+  pending_admin_approval: 'Menunggu ACC Admin',
+  approved_posted: 'Disetujui & Posted',
+  rejected: 'Ditolak',
+}
+
+export const WORKFLOW_STATUS_BADGE_CLASS = {
+  draft: 'badge-info',
+  pending_supervisor_review: 'badge-warning',
+  pending_supervisor_approval: 'badge-warning',
+  needs_revision: 'badge-error',
+  pending_admin_approval: 'badge-warning',
+  approved_posted: 'badge-success',
+  rejected: 'badge-error',
+}
+
+/**
+ * Hanya record berstatus approved_posted (atau legacy posted) yang boleh masuk
+ * ke dashboard utama, KPI, saldo, dan laporan resmi.
+ */
+export function filterApprovedPosted(items) {
+  if (!Array.isArray(items)) return []
+  return items.filter((item) => {
+    const wf = String(item?.workflow_status || item?.status || '').trim().toLowerCase()
+    return wf === 'approved_posted' || wf === 'posted'
+  })
+}
+
+export function isPendingSupervisorWorkflow(status) {
+  const s = String(status || '').trim().toLowerCase()
+  return s === 'pending_supervisor_review' || s === 'pending_supervisor_approval' || s === 'pending_review'
+}
+
+export function normalizeWorkflowStatus(row) {
+  const raw = String(row?.workflow_status || '').trim().toLowerCase()
+  if (Object.prototype.hasOwnProperty.call(WORKFLOW_STATUS_LABELS, raw)) {
+    return raw
+  }
+  return 'draft'
+}
+
+/**
+ * Menentukan aksi workflow yang diizinkan pada sebuah baris Sub-Ledger (4 tab)
+ * berdasarkan peran efektif, status workflow, dan kepemilikan (SoD).
+ */
+export function getSubledgerWorkflowActions(session, row, { tabCanWrite = true } = {}) {
+  const role = getEffectiveRole(session)
+  const userCode = String(session?.member?.user_code || session?.userCode || '').trim()
+  const status = normalizeWorkflowStatus(row)
+  const createdBy = String(row?.created_by_code || '').trim()
+  const isOwner = !createdBy || !userCode || createdBy === userCode
+  const isSelfMaker = Boolean(createdBy && userCode && createdBy === userCode)
+
+  if (!tabCanWrite) {
+    return {
+      status,
+      canEdit: false,
+      canSubmitToSupervisor: false,
+      canRequestRevision: false,
+      canSubmitToAdmin: false,
+      canApprovePost: false,
+      canReject: false,
+      canDeleteDraft: false,
+      canViewRevisions: role === 'admin' || role === 'supervisor' || role === 'staff',
+      isSelfMaker,
+    }
+  }
+
+  const pendingSup = isPendingSupervisorWorkflow(status)
+  const canEdit =
+    (role === 'staff' && isOwner && (status === 'draft' || status === 'needs_revision')) ||
+    (role === 'supervisor' &&
+      (status === 'draft' || pendingSup || status === 'needs_revision')) ||
+    (role === 'admin' && status !== 'approved_posted' && status !== 'rejected')
+
+  const canSubmitToSupervisor =
+    (role === 'staff' && isOwner && (status === 'draft' || status === 'needs_revision')) ||
+    ((role === 'supervisor' || role === 'admin') &&
+      (status === 'draft' || status === 'needs_revision'))
+
+  const canRequestRevision =
+    (role === 'supervisor' && pendingSup) ||
+    (role === 'admin' && status === 'pending_admin_approval')
+
+  const canSubmitToAdmin =
+    role === 'supervisor' && pendingSup && !isSelfMaker
+
+  const canApprovePost =
+    role === 'admin' && status === 'pending_admin_approval' && !isSelfMaker
+
+  const canReject = role === 'admin' && status === 'pending_admin_approval'
+
+  const canDeleteDraft =
+    (role === 'staff' && isOwner && (status === 'draft' || status === 'needs_revision')) ||
+    (role === 'admin' && status !== 'approved_posted')
+
+  return {
+    status,
+    canEdit,
+    canSubmitToSupervisor,
+    canRequestRevision,
+    canSubmitToAdmin,
+    canApprovePost,
+    canReject,
+    canDeleteDraft,
+    canViewRevisions: role === 'admin' || role === 'supervisor' || role === 'staff',
+    isSelfMaker,
   }
 }
 
