@@ -143,6 +143,130 @@
 @media (max-width: 560px) {
   .finance-vbar-chart, .finance-vbar-chart.is-five { grid-template-columns:repeat(2, minmax(0, 1fr)); }
 }
+
+/* Business Insight Split Layout & AI Chat */
+.bi-wrap { display:grid; gap:14px; }
+.bi-context-line { font-size:12.5px; color:#555b7c; padding:0 2px; }
+.bi-context-line strong { color:#181e54; }
+.bi-split-layout {
+  display:grid;
+  grid-template-columns:minmax(0, 1.5fr) minmax(300px, 1fr);
+  gap:16px;
+  align-items:start;
+}
+.bi-left-col { display:grid; gap:16px; min-width:0; }
+.bi-left-col .finance-charts-grid { grid-template-columns:1fr; }
+.bi-right-col { min-width:0; position:sticky; top:16px; }
+.bi-kpi-strip { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+.bi-audit-callout {
+  background:#fffbeb;
+  border:1px solid #fde68a;
+  color:#78350f;
+  border-radius:14px;
+  padding:12px 14px;
+  font-size:12.5px;
+  display:grid;
+  gap:4px;
+}
+.bi-audit-callout p { margin:0; line-height:1.45; }
+
+.bi-chat-panel {
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  min-height:460px;
+  max-height:calc(100vh - 180px);
+}
+.bi-chat-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+.bi-chat-head h3 { margin:0; font-size:16px; color:#040933; }
+.bi-chat-sub { margin:4px 0 0; font-size:12px; color:#555b7c; line-height:1.35; }
+.bi-chat-clear { padding:6px 10px; font-size:12px; border-radius:9px; flex:none; }
+.bi-chat-notice {
+  background:#f3f4fc;
+  border:1px solid #d5d8ee;
+  color:#181e54;
+  border-radius:10px;
+  padding:10px 12px;
+  font-size:12px;
+  line-height:1.45;
+}
+.bi-chat-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.bi-chip {
+  cursor:pointer;
+  background:#f4f5fc;
+  border:1px solid #d5d8ee;
+  color:#181e54;
+  border-radius:999px;
+  padding:6px 11px;
+  font:500 12px 'Inter', sans-serif;
+  text-align:left;
+  transition:background .15s ease, border-color .15s ease;
+}
+.bi-chip:hover:not(:disabled) { background:#e7e9f8; border-color:#b8bfd8; }
+.bi-chip:disabled { opacity:.55; cursor:not-allowed; }
+.bi-chat-messages {
+  flex:1 1 auto;
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  padding:10px;
+  background:#f8f9fd;
+  border:1px solid #e4e6f2;
+  border-radius:12px;
+  min-height:220px;
+}
+.bi-chat-empty {
+  margin:auto;
+  text-align:center;
+  padding:20px 12px;
+  color:#555b7c;
+  font-size:12.5px;
+  display:grid;
+  gap:6px;
+}
+.bi-chat-empty strong { color:#181e54; font-size:13.5px; }
+.bi-chat-empty p { margin:0; line-height:1.45; }
+.bi-msg {
+  max-width:92%;
+  border-radius:12px;
+  padding:9px 12px;
+  font-size:13px;
+  line-height:1.45;
+  white-space:pre-wrap;
+  word-break:break-word;
+}
+.bi-msg.is-user { align-self:flex-end; background:#414887; color:#ffffff; }
+.bi-msg.is-ai { align-self:flex-start; background:#ffffff; color:#040933; border:1px solid #dfe2f0; }
+.bi-msg.is-error { align-self:flex-start; background:#fff7f8; color:#8f1d2c; border:1px solid #f0c7cb; }
+.bi-msg.is-loading { opacity:.8; font-style:italic; }
+.bi-msg-meta { font-size:10.5px; font-weight:700; opacity:.75; margin-bottom:3px; }
+.bi-chat-form { display:flex; gap:8px; align-items:center; }
+.bi-chat-input {
+  flex:1 1 auto;
+  min-width:0;
+  height:42px;
+  border:1px solid #cbd2e6;
+  border-radius:10px;
+  padding:0 12px;
+  font:400 13px 'Inter', sans-serif;
+  color:#040933;
+  background:#ffffff;
+}
+.bi-chat-input:focus { outline:none; border-color:#414887; box-shadow:0 0 0 3px rgba(65,72,135,.15); }
+.bi-chat-input:disabled { background:#f3f4f8; color:#64748b; }
+.bi-chat-send { flex:0 0 auto; height:42px; padding:0 16px; border-radius:10px; }
+.bi-chat-disclaimer { margin:0; font-size:11px; color:#64748b; line-height:1.4; }
+
+@media (max-width: 1120px) {
+  .bi-split-layout { grid-template-columns:1fr; }
+  .bi-right-col { position:static; }
+  .bi-chat-panel { max-height:none; min-height:380px; }
+}
+@media (max-width: 560px) {
+  .bi-kpi-strip { grid-template-columns:1fr; }
+  .bi-chat-form { flex-direction:column; align-items:stretch; }
+}
 .finance-reports-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .finance-btn-secondary { cursor:pointer; background:#f2f3fb; color:#181e54; border:1px solid #d5d8ee; border-radius:12px; padding:10px 14px; font:600 13px 'Inter', sans-serif; }
 .finance-btn-secondary:hover:not(:disabled) { background:#e7e9f8; }
