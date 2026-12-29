@@ -110,3 +110,74 @@
   .ss-dropdown { max-width: 100%; }
   .dash-shell .ss-search, .dash-shell .ss-trigger { font-size: 16px; }
 }
+
+/* Align dashboard form fields and actions across form types. */
+.dash-shell .dash-input,
+.dash-shell .dash-select,
+.dash-shell .ss-trigger {
+  box-sizing: border-box;
+  height: var(--control-height);
+  min-height: var(--control-height);
+  border-radius: 12px;
+  font-size: 15px;
+}
+.dash-shell .field-group,
+.dash-shell .field,
+.dash-shell .ss-root {
+  min-width: 0;
+  gap: 8px;
+}
+.dash-shell .field-group > label,
+.dash-shell .field-label,
+.dash-shell .field-label-row {
+  min-height: 20px;
+  line-height: 20px;
+  margin: 0;
+}
+.dash-shell .field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.dash-shell .field-label-row label {
+  margin: 0;
+}
+.dash-shell .dash-form-row,
+.dash-shell .dash-form-row-3,
+.dash-shell .dash-form-row-4,
+.dash-shell .grid-2,
+.dash-shell .grid-3 {
+  align-items: start;
+  gap: 16px;
+}
+.dash-shell .dash-inline-form {
+  align-items: end;
+  gap: 12px;
+}
+.dash-shell .btn,
+.dash-shell .finance-button,
+.dash-shell .finance-btn-secondary {
+  box-sizing: border-box;
+  min-height: var(--control-height);
+  height: var(--control-height);
+  min-width: 120px;
+  padding: 0 16px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+@media (max-width: 680px) {
+  .dash-shell .dash-form-row,
+  .dash-shell .dash-form-row-3,
+  .dash-shell .dash-form-row-4,
+  .dash-shell .grid-2,
+  .dash-shell .grid-3 {
+    gap: 12px;
+  }
+  .dash-shell .dash-input,
+  .dash-shell .dash-select,
+  .dash-shell .ss-trigger { font-size: 16px; }
+}
