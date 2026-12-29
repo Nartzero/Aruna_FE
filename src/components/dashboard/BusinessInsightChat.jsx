@@ -3,6 +3,7 @@ import { askAIChat } from '../../services/apiService'
 import { formatMinorUnit } from '../../utils/money'
 import { getEffectiveRole } from '../../utils/rbac'
 import {
+  extractBaseForecast,
   extractTransactionIds,
   formatAiRupiah,
   formatVersionLabel,
@@ -74,18 +75,22 @@ function formatFriendlyError(res) {
   return res.error || 'Terjadi kendala saat memproses pertanyaan AI. Silakan coba lagi.'
 }
 
-function StructuredAiCard({ data, rawJson }) {
+function StructuredAiCard({ narrativeText, data, rawJson }) {
   const [techOpen, setTechOpen] = useState(false)
   const [copiedHash, setCopiedHash] = useState(false)
 
   const auditFindings = data?.audit_findings
-  const findingsList = Array.isArray(data?.findings) ? data.findings : []
+  const findingsList = Array.isArray(data?.findings)
+    ? data.findings
+    : Array.isArray(auditFindings?.items)
+      ? auditFindings.items
+      : []
   const queueItems = normalizeQueueItems(data?.journal_queue_status)
   const forecast = data?.quarterly_forecast_1q
-  const baseForecast = forecast?.base || forecast?.scenarios?.base || forecast
+  const baseForecast = extractBaseForecast(forecast)
   const txIds = extractTransactionIds(data)
   const sha256 = data?.data_sha256 || ''
-  const ruleVer = formatVersionLabel(data?.rule_version)
+  const ruleVer = formatVersionLabel(data?.rule_version || data?.rules_version)
 
   const hasAnomalies =
     Boolean(auditFindings?.has_anomalies) ||
@@ -95,15 +100,18 @@ function StructuredAiCard({ data, rawJson }) {
   const auditNotes =
     auditFindings?.notes ||
     auditFindings?.summary ||
-    data?.executive_summary ||
     (hasAnomalies
       ? 'Ditemukan beberapa poin yang memerlukan peninjauan lebih lanjut.'
       : 'Tidak ditemukan anomali pada data resmi periode ini.')
 
   const inflow = baseForecast?.cash_inflow ?? baseForecast?.projected_inflow ?? baseForecast?.inflow
   const outflow = baseForecast?.cash_outflow ?? baseForecast?.projected_outflow ?? baseForecast?.outflow
-  const netCf = baseForecast?.net_cashflow ?? baseForecast?.projected_net_cashflow
-  const endingCash = baseForecast?.projected_ending_cash ?? baseForecast?.ending_cash ?? baseForecast?.closing_cash
+  const netCf = baseForecast?.net_cashflow ?? baseForecast?.projected_net_cashflow ?? baseForecast?.projected_net
+  const endingCash =
+    baseForecast?.projected_ending_cash ??
+    baseForecast?.projected_closing ??
+    baseForecast?.ending_cash ??
+    baseForecast?.closing_cash
   const hasForecastNumbers =
     inflow !== undefined || outflow !== undefined || netCf !== undefined || endingCash !== undefined
 
@@ -120,26 +128,35 @@ function StructuredAiCard({ data, rawJson }) {
 
   return (
     <div className="bi-ai-card">
-      {/* 1. Ringkasan Audit */}
-      <div className="bi-ai-section">
-        <div className="bi-ai-section-head">
-          <span className="bi-ai-section-title">Ringkasan Audit</span>
-          <span className={`bi-ai-badge ${hasAnomalies ? 'is-warn' : 'is-ok'}`}>
-            {hasAnomalies ? 'Perlu perhatian' : 'Tidak ada anomali'}
-          </span>
+      {/* 0. Jawaban Utama (narasi kontekstual AI sesuai pertanyaan pengguna) */}
+      {narrativeText && (
+        <div className="bi-ai-section bi-ai-narrative-section">
+          <div className="bi-ai-narrative">{narrativeText}</div>
         </div>
-        <p className="bi-ai-notes">{auditNotes}</p>
-        {findingsList.length > 0 && (
-          <ul className="bi-ai-findings-list">
-            {findingsList.slice(0, 5).map((f, i) => (
-              <li key={i}>
-                <strong>{f.title || f.category || 'Temuan'}</strong>
-                {f.description ? ` — ${f.description}` : ''}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      )}
+
+      {/* 1. Ringkasan Audit */}
+      {(auditFindings || findingsList.length > 0) && (
+        <div className="bi-ai-section">
+          <div className="bi-ai-section-head">
+            <span className="bi-ai-section-title">Ringkasan Audit</span>
+            <span className={`bi-ai-badge ${hasAnomalies ? 'is-warn' : 'is-ok'}`}>
+              {hasAnomalies ? 'Perlu perhatian' : 'Tidak ada anomali'}
+            </span>
+          </div>
+          <p className="bi-ai-notes">{auditNotes}</p>
+          {findingsList.length > 0 && (
+            <ul className="bi-ai-findings-list">
+              {findingsList.slice(0, 5).map((f, i) => (
+                <li key={i}>
+                  <strong>{f.title || f.category || 'Temuan'}</strong>
+                  {f.description ? ` — ${f.description}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {/* 2. Status Antrean Jurnal */}
       {queueItems.length > 0 && (
@@ -331,10 +348,19 @@ export default function BusinessInsightChat({
       return
     }
 
+    const payload = res.data || {}
+    const hasMetadata = Boolean(
+      payload.audit_findings ||
+        payload.journal_queue_status ||
+        payload.quarterly_forecast_1q ||
+        payload.data_sha256,
+    )
+
     appendMessage({
       role: 'ai',
-      text: res.data?.answer || 'Tidak ada jawaban yang dikembalikan oleh layanan AI.',
-      rulesVersion: res.data?.rules_version || '',
+      text: payload.answer || 'Tidak ada jawaban yang dikembalikan oleh layanan AI.',
+      rulesVersion: payload.rules_version || payload.rule_version || '',
+      structuredData: hasMetadata ? payload : null,
     })
   }
 
@@ -367,22 +393,6 @@ export default function BusinessInsightChat({
         </div>
       )}
 
-      {messages.length > 0 && (
-        <div className="bi-chat-chips" aria-label="Rekomendasi pertanyaan">
-          {QUICK_PROMPTS.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              className="bi-chip"
-              disabled={!canUseAI || busy}
-              onClick={() => void handleSend(prompt)}
-            >
-              {prompt}
-            </button>
-          ))}
-        </div>
-      )}
-
       <div className="bi-chat-messages" role="log" aria-live="polite">
         {messages.length === 0 ? (
           <div className="bi-chat-empty">
@@ -408,19 +418,45 @@ export default function BusinessInsightChat({
         ) : (
           messages.map((m, idx) => {
             const parsed = m.role === 'ai' ? parseAiStructuredResponse(m.text) : null
-            const verLabel = m.role === 'ai' ? formatVersionLabel(m.rulesVersion || parsed?.data?.rule_version) : ''
+            const mergedData =
+              m.role === 'ai'
+                ? m.structuredData
+                  ? {
+                      ...m.structuredData,
+                      ...(parsed?.isStructured ? parsed.data : {}),
+                    }
+                  : parsed?.isStructured
+                    ? parsed.data
+                    : null
+                : null
+            const isCard = Boolean(mergedData)
+            const narrativeText =
+              m.role === 'ai'
+                ? parsed?.isStructured
+                  ? parsed.narrativeText
+                  : String(m.text || '').trim()
+                : ''
+            const verLabel =
+              m.role === 'ai'
+                ? formatVersionLabel(m.rulesVersion || mergedData?.rule_version)
+                : ''
+            const rawJson = isCard ? JSON.stringify(mergedData, null, 2) : ''
 
             return (
               <div
                 key={idx}
-                className={`bi-msg is-${m.role} ${parsed?.isStructured ? 'is-structured' : ''}`}
+                className={`bi-msg is-${m.role} ${isCard ? 'is-structured' : ''}`}
               >
                 <div className="bi-msg-meta">
                   {m.role === 'user' ? 'Anda' : m.role === 'error' ? 'Kendala AI' : 'Aruna AI'}
                   {verLabel ? ` · ${verLabel}` : ''}
                 </div>
-                {parsed?.isStructured ? (
-                  <StructuredAiCard data={parsed.data} rawJson={parsed.rawJson} />
+                {isCard ? (
+                  <StructuredAiCard
+                    narrativeText={narrativeText}
+                    data={mergedData}
+                    rawJson={rawJson}
+                  />
                 ) : (
                   <div className="bi-msg-body">{m.text}</div>
                 )}
@@ -439,6 +475,22 @@ export default function BusinessInsightChat({
         )}
         <div ref={endRef} />
       </div>
+
+      {messages.length > 0 && (
+        <div className="bi-chat-chips" aria-label="Rekomendasi pertanyaan">
+          {QUICK_PROMPTS.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              className="bi-chip"
+              disabled={!canUseAI || busy}
+              onClick={() => void handleSend(prompt)}
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
+      )}
 
       <form
         className="bi-chat-form"

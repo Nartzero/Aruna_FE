@@ -46,14 +46,32 @@ export function parseAiStructuredResponse(rawText) {
           'executive_summary' in parsed ||
           'findings' in parsed ||
           'rule_version' in parsed ||
-          'data_sha256' in parsed
+          'data_sha256' in parsed ||
+          'answer' in parsed ||
+          'summary_narrative' in parsed
 
         if (recognized) {
+          const proseOutsideFence = fenceMatch
+            ? text.replace(fenceMatch[0], '').trim()
+            : text.startsWith('{')
+              ? ''
+              : text.slice(0, firstBrace).trim()
+
+          const narrativeText = String(
+            parsed.answer ||
+              parsed.summary_narrative ||
+              parsed.response ||
+              parsed.executive_summary ||
+              proseOutsideFence ||
+              '',
+          ).trim()
+
           return {
             isStructured: true,
             data: parsed,
             rawJson: JSON.stringify(parsed, null, 2),
             plainText: text,
+            narrativeText,
           }
         }
       }
@@ -62,7 +80,15 @@ export function parseAiStructuredResponse(rawText) {
     }
   }
 
-  return { isStructured: false, data: null, rawJson: '', plainText: text }
+  return { isStructured: false, data: null, rawJson: '', plainText: text, narrativeText: text }
+}
+
+/**
+ * Extracts the base scenario forecast object from flexible AI payloads.
+ */
+export function extractBaseForecast(forecast) {
+  if (!forecast || typeof forecast !== 'object') return null
+  return forecast.base || forecast.scenarios?.base || forecast
 }
 
 /**
@@ -124,8 +150,17 @@ export function normalizeQueueItems(queueObj) {
   if (!queueObj || typeof queueObj !== 'object') return []
   const merged = new Map()
   for (const [key, label] of QUEUE_KEY_LABELS) {
-    if (key in queueObj && typeof queueObj[key] === 'number') {
-      if (!merged.has(label)) merged.set(label, queueObj[key])
+    if (key in queueObj) {
+      const rawVal = queueObj[key]
+      const count =
+        typeof rawVal === 'number'
+          ? rawVal
+          : typeof rawVal === 'string' && rawVal.trim() !== '' && Number.isFinite(Number(rawVal))
+            ? Number(rawVal)
+            : null
+      if (count !== null && !merged.has(label)) {
+        merged.set(label, count)
+      }
     }
   }
   return [...merged.entries()].map(([label, count]) => ({ label, count }))

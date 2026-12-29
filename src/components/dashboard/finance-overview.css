@@ -238,6 +238,8 @@
   font-size:12.5px;
   display:grid;
   gap:8px;
+  flex:0 0 auto;
+  overflow:visible;
 }
 .bi-chat-empty strong { color:#181e54; font-size:14.5px; }
 .bi-chat-empty p { margin:0; line-height:1.45; }
@@ -297,6 +299,8 @@
 
 /* Structured AI Card */
 .bi-ai-card { display:grid; gap:10px; }
+.bi-ai-narrative-section { padding-bottom:10px; border-bottom:1px solid #eef0f7; }
+.bi-ai-narrative { font-size:13px; line-height:1.55; color:#0f172a; white-space:pre-wrap; word-break:break-word; }
 .bi-ai-section { display:grid; gap:6px; padding-bottom:10px; border-bottom:1px solid #eef0f7; }
 .bi-ai-section:last-of-type { padding-bottom:0; border-bottom:0; }
 .bi-ai-section-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
