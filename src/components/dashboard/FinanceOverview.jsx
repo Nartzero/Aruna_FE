@@ -46,7 +46,9 @@ export default function FinanceOverview({ session, operatingMode, onNavigate, in
       {[['insight','Business Insight'], ['products','Produk Keuangan'], ['reports','Laporan']].map(([id, label]) =>
         <button key={id} className={view === id ? 'selected' : ''} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}
     </div>
-    {view === 'reports' ? <FinancialReports /> : view === 'products' ? <section className="finance-panel">
+    {view === 'reports' ? (
+      <FinancialReports session={session} operatingMode={operatingMode} onNavigate={onNavigate} />
+    ) : view === 'products' ? <section className="finance-panel">
       <h3>Produk Keuangan</h3><p>Modul sesuai paket dan akses akun.</p>
       <div className="finance-products">{PRODUCTS.filter(([, min]) => min <= level).map(([name, , desc, target]) => {
         const available = target && canAccessNavItem(session, target, operatingMode)

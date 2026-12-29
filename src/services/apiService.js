@@ -992,3 +992,53 @@ export function reviewChangeRequest({ idToken, id, decision, reason = '' }) {
     },
   )
 }
+
+/* =========================
+ * Laporan Keuangan
+ * ========================= */
+
+export function getFinancialReport({ idToken, periodId = '', mode = '' }) {
+  return requestJson(
+    `/api/v1/reports/financial${buildQuery({
+      period_id: periodId,
+      mode,
+    })}`,
+    { idToken },
+  )
+}
+
+export async function exportFinancialReportCsv({ idToken, periodId = '', mode = '' }) {
+  const token = await resolveLatestIdToken({ fallbackToken: idToken, forceRefresh: false })
+  const qs = buildQuery({ period_id: periodId, mode, format: 'csv' })
+  let response
+  try {
+    response = await fetch(`${API_BASE_URL}/api/v1/reports/financial/export${qs}`, {
+      method: 'GET',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'include',
+    })
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      error: `Tidak dapat terhubung ke backend (${API_BASE_URL}). Pastikan server Golang berjalan.`,
+    }
+  }
+
+  if (!response.ok) {
+    let message = `Gagal mengekspor laporan (HTTP ${response.status}).`
+    try {
+      const payload = await response.json()
+      if (payload?.error) message = payload.error
+    } catch {
+      // Abaikan jika bukan JSON
+    }
+    return { ok: false, status: response.status, error: message }
+  }
+
+  const blob = await response.blob()
+  const disposition = response.headers.get('Content-Disposition') || ''
+  const match = disposition.match(/filename="?([^"]+)"?/i)
+  const filename = match?.[1] || 'laporan-keuangan.csv'
+  return { ok: true, status: response.status, blob, filename }
+}
