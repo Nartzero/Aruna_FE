@@ -364,7 +364,7 @@ export default function DashboardLayout({
           </div>
           {navGroups.map((group) => (
             <div key={group.id} className="dash-nav-group">
-              <div className="dash-nav-group-label">{group.id === 'period_audit' ? 'Produk Keuangan' : group.label}</div>
+              <div className="dash-nav-group-label">{group.label.replace(/^Kelompok \d+\s*.\s*/i, '')}</div>
               {group.items.map((item) => {
                 const badge = getNavBadge(item.id)
                 return (

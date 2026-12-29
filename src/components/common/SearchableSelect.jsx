@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 /**
  * Reusable searchable combobox/select for UUID-backed reference fields.
@@ -27,6 +27,10 @@ export default function SearchableSelect({
   const [copied, setCopied] = useState(false)
   const rootRef = useRef(null)
   const searchInputRef = useRef(null)
+  const listId = useId()
+  const triggerRef = useRef(null)
+  const listRef = useRef(null)
+  const [activeIndex, setActiveIndex] = useState(-1)
 
   const selected = useMemo(
     () => options.find((opt) => opt.value === value) || null,
@@ -51,12 +55,17 @@ export default function SearchableSelect({
       }
     }
     function handleEsc(e) {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key === 'Escape') {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
     }
     document.addEventListener('mousedown', handleOutside)
+    document.addEventListener('focusin', handleOutside)
     document.addEventListener('keydown', handleEsc)
     return () => {
       document.removeEventListener('mousedown', handleOutside)
+      document.removeEventListener('focusin', handleOutside)
       document.removeEventListener('keydown', handleEsc)
     }
   }, [open])
@@ -76,6 +85,8 @@ export default function SearchableSelect({
     onChange?.(opt.value, opt)
     setOpen(false)
     setQuery('')
+    setActiveIndex(-1)
+    triggerRef.current?.focus()
   }
 
   function handleClear(e) {
@@ -115,12 +126,19 @@ export default function SearchableSelect({
       <div className="ss-control-row">
         <button
           id={id}
+          ref={triggerRef}
           type="button"
           className={`dash-input ss-trigger ${error ? 'ss-trigger-error' : ''} ${!selected ? 'ss-placeholder' : ''}`}
-          onClick={() => !disabled && setOpen((prev) => !prev)}
+          onClick={() => {
+            if (disabled) return
+            setOpen((prev) => !prev)
+            setQuery('')
+            setActiveIndex(-1)
+          }}
           disabled={disabled}
           aria-haspopup="listbox"
           aria-expanded={open}
+          aria-controls={open && !loading && filtered.length ? listId : undefined}
           aria-label={ariaLabel || label || placeholder}
         >
           <span className="ss-trigger-text">{triggerText}</span>
@@ -139,7 +157,7 @@ export default function SearchableSelect({
                 ×
               </span>
             )}
-            <span className="ss-caret" aria-hidden="true">▾</span>
+            <svg className="ss-caret" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </span>
         </button>
 
@@ -156,7 +174,7 @@ export default function SearchableSelect({
       </div>
 
       {open && (
-        <div className="ss-dropdown" role="listbox" aria-label={ariaLabel || label || placeholder}>
+        <div className="ss-dropdown">
           <div className="ss-search-wrap">
             <input
               ref={searchInputRef}
@@ -164,7 +182,27 @@ export default function SearchableSelect({
               className="dash-input ss-search"
               placeholder={searchPlaceholder}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={true}
+              aria-controls={!loading && filtered.length ? listId : undefined}
+              aria-activedescendant={activeIndex >= 0 && filtered[activeIndex] ? `${listId}-option-${activeIndex}` : undefined}
+              aria-label={searchPlaceholder}
+              onChange={(e) => { setQuery(e.target.value); setActiveIndex(-1) }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  const enabled = filtered.map((opt, index) => opt.disabled ? -1 : index).filter(index => index >= 0)
+                  if (!enabled.length) return
+                  const position = enabled.indexOf(activeIndex)
+                  const next = e.key === 'ArrowDown' ? (position + 1) % enabled.length : (position <= 0 ? enabled.length - 1 : position - 1)
+                  setActiveIndex(enabled[next])
+                  listRef.current?.children[enabled[next]]?.scrollIntoView({ block: 'nearest' })
+                } else if (e.key === 'Enter' && activeIndex >= 0 && filtered[activeIndex] && !filtered[activeIndex].disabled) {
+                  e.preventDefault()
+                  handleSelect(filtered[activeIndex])
+                }
+              }}
             />
           </div>
 
@@ -188,26 +226,27 @@ export default function SearchableSelect({
               )}
             </div>
           ) : (
-            <div className="ss-list">
-              {filtered.map((opt) => {
+            <div id={listId} className="ss-list" ref={listRef} role="listbox" aria-label={ariaLabel || label || placeholder}>
+              {filtered.map((opt, index) => {
                 const isSelected = opt.value === value
                 return (
                   <button
                     key={opt.value}
+                    id={`${listId}-option-${index}`}
                     type="button"
                     role="option"
                     aria-selected={isSelected}
                     disabled={opt.disabled}
-                    className={`ss-option ${isSelected ? 'active' : ''}`}
+                    className={`ss-option ${isSelected ? 'active' : ''} ${activeIndex === index ? 'highlighted' : ''}`}
                     onClick={() => handleSelect(opt)}
                   >
                     <div className="ss-option-main">
-                      <span className="ss-option-label">{opt.label}</span>
+                      <div className="ss-option-details">
+                        <span className="ss-option-label">{opt.label}</span>
+                        {opt.sublabel && <div className="ss-option-sub">{opt.sublabel}</div>}
+                      </div>
                       {opt.badge && <span className="ss-badge">{opt.badge}</span>}
                     </div>
-                    {opt.sublabel && (
-                      <div className="ss-option-sub">{opt.sublabel}</div>
-                    )}
                   </button>
                 )
               })}

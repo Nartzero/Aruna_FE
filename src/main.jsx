@@ -5,6 +5,7 @@ import App from './App.jsx'
 import './components/dashboard/dashboard.css'
 import './components/dashboard/finance-overview.css'
 import './aruna-theme.css'
+import './interface.css'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

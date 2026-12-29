@@ -29,7 +29,7 @@ function StatementTable({ title, subtitle, rows, summaryRows, emptyText, badge }
           <thead>
             <tr>
               <th>Akun</th>
-              <th>Kelompok</th>
+              <th>Kategori</th>
               <th className="num">Nilai</th>
             </tr>
           </thead>
