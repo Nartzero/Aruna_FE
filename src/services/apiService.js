@@ -1,43 +1,8 @@
-import { auth } from '../lib/firebase'
-
 const DEFAULT_API_BASE_URL = 'http://localhost:8080'
 
 export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL
 ).replace(/\/+$/, '')
-
-let inFlightTokenRefreshPromise = null
-
-/**
- * Mengambil Firebase ID token terbaru dari SDK (auto-refresh bila hampir/sudah expired).
- * Menggunakan mekanisme single-flight saat forceRefresh=true agar request paralel
- * berbagi satu promise refresh yang sama (tidak memicu OTP atau logout).
- */
-async function resolveLatestIdToken({ fallbackToken = '', forceRefresh = false } = {}) {
-  const user = auth?.currentUser
-  if (!user) {
-    return forceRefresh ? '' : String(fallbackToken || '').trim()
-  }
-
-  if (!forceRefresh) {
-    try {
-      const freshToken = await user.getIdToken(false)
-      return freshToken || String(fallbackToken || '').trim()
-    } catch {
-      return String(fallbackToken || '').trim()
-    }
-  }
-
-  if (!inFlightTokenRefreshPromise) {
-    inFlightTokenRefreshPromise = Promise.resolve()
-      .then(() => user.getIdToken(true))
-      .catch(() => '')
-      .finally(() => {
-        inFlightTokenRefreshPromise = null
-      })
-  }
-  return inFlightTokenRefreshPromise
-}
 
 export function normalizeAccessCode(value) {
   return String(value ?? '')
@@ -63,13 +28,16 @@ function buildQuery(params = {}) {
   return qs ? `?${qs}` : ''
 }
 
-async function executeFetch(path, { method, body, memberVersion, token }) {
+async function requestJson(
+  path,
+  { method = 'GET', idToken = '', memberVersion = null, body } = {},
+) {
   const headers = {}
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
-  if (token) {
-    headers.Authorization = `Bearer ${token}`
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`
   }
   if (memberVersion !== null && memberVersion !== undefined && Number(memberVersion) > 0) {
     headers['X-Member-Version'] = String(memberVersion)
@@ -80,7 +48,6 @@ async function executeFetch(path, { method, body, memberVersion, token }) {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method,
       headers,
-      credentials: 'include',
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
   } catch {
@@ -119,53 +86,6 @@ async function executeFetch(path, { method, body, memberVersion, token }) {
     data: payload?.data ?? null,
     error: '',
   }
-}
-
-async function requestJson(
-  path,
-  {
-    method = 'GET',
-    idToken = '',
-    memberVersion = null,
-    body,
-    skipAuthRetry = false,
-  } = {},
-) {
-  const shouldAttachAuth = Boolean(idToken)
-  let tokenToUse = shouldAttachAuth
-    ? await resolveLatestIdToken({ fallbackToken: idToken, forceRefresh: false })
-    : ''
-
-  let result = await executeFetch(path, {
-    method,
-    body,
-    memberVersion,
-    token: tokenToUse,
-  })
-
-  // Single-flight 401 retry: refresh Firebase ID token sekali saja lalu retry maksimal 1x.
-  // Tidak pernah memicu OTP, logout, redirect, atau reset state form/modal.
-  if (
-    result.status === 401 &&
-    shouldAttachAuth &&
-    !skipAuthRetry &&
-    auth?.currentUser
-  ) {
-    const refreshedToken = await resolveLatestIdToken({
-      fallbackToken: '',
-      forceRefresh: true,
-    })
-    if (refreshedToken) {
-      result = await executeFetch(path, {
-        method,
-        body,
-        memberVersion,
-        token: refreshedToken,
-      })
-    }
-  }
-
-  return result
 }
 
 /* =========================
@@ -209,95 +129,53 @@ export function bootstrapCompany({
   return requestJson('/api/v1/auth/bootstrap', { method: 'POST', idToken, body })
 }
 
-export function normalizeOtpCode(value) {
-  return String(value ?? '').replace(/\D/g, '').slice(0, 5)
-}
-
-export function joinCompany({
+export function joinCompanyByCode({
   idToken,
-  companyId = '',
-  companyName = '',
+  accessCode,
   userCode = '',
   fullName = '',
 }) {
-  const body = {}
-  if (companyId.trim()) body.company_id = companyId.trim()
-  if (normalizeCompanyName(companyName)) body.company_name = normalizeCompanyName(companyName)
+  const body = { access_code: normalizeAccessCode(accessCode) }
   if (userCode.trim()) body.user_code = normalizeAccessCode(userCode)
   if (fullName.trim()) body.full_name = fullName.trim()
   return requestJson('/api/v1/members/join', { method: 'POST', idToken, body })
 }
 
-export function requestLoginOTP({ idToken, accessType = 'pengguna' }) {
-  return requestJson('/api/v1/auth/otp/request', {
+export function verifyOperatorAccess({ idToken, companyName, accessCode }) {
+  return requestJson('/api/v1/auth/operator/verify', {
     method: 'POST',
     idToken,
-    skipAuthRetry: true,
     body: {
-      access_type: accessType,
+      company_name: normalizeCompanyName(companyName),
+      access_code: normalizeAccessCode(accessCode),
     },
   })
 }
 
-export function verifyLoginOTP({
-  idToken,
-  challengeId,
-  otp,
-  accessType = 'pengguna',
-}) {
-  return requestJson('/api/v1/auth/otp/verify', {
-    method: 'POST',
-    idToken,
-    skipAuthRetry: true,
-    body: {
-      challenge_id: String(challengeId ?? '').trim(),
-      otp: normalizeOtpCode(otp),
-      access_type: accessType,
-    },
-  })
-}
-
-export function getAuthMe({ idToken }) {
-  return requestJson('/api/v1/auth/me', {
-    method: 'GET',
-    idToken,
-  })
-}
-
-export function getLoginOTPStatus({ idToken }) {
-  return requestJson('/api/v1/auth/otp/status', {
-    method: 'GET',
-    idToken,
-  })
-}
-
-export function logoutSession() {
-  return requestJson('/api/v1/auth/logout', {
-    method: 'POST',
-  })
-}
-
-export function requestForgotPasswordOTP({ email }) {
-  return requestJson('/api/v1/auth/forgot-password/otp/request', {
+export function verifyForgotPasswordCompany({ companyName, accessCode }) {
+  return requestJson('/api/v1/auth/forgot-password/verify', {
     method: 'POST',
     body: {
-      email: email.trim().toLowerCase(),
+      company_name: normalizeCompanyName(companyName),
+      access_code: normalizeAccessCode(accessCode),
     },
   })
 }
 
 export function resetForgotPassword({
-  challengeId,
+  resetToken,
+  companyName,
+  accessCode,
   email,
-  otp,
   newPassword,
 }) {
   return requestJson('/api/v1/auth/forgot-password/reset', {
     method: 'POST',
     body: {
-      challenge_id: String(challengeId ?? '').trim(),
+      reset_token: resetToken.trim(),
+      company_name: normalizeCompanyName(companyName),
+      access_code: normalizeAccessCode(accessCode),
       email: email.trim().toLowerCase(),
-      otp: normalizeOtpCode(otp),
       new_password: newPassword,
     },
   })
@@ -505,33 +383,11 @@ export function listJournals(idToken) {
   return requestJson('/api/v1/journals', { idToken })
 }
 
-export function getJournal({ idToken, journalId }) {
-  return requestJson(`/api/v1/journals/${encodeURIComponent(journalId)}`, {
-    method: 'GET',
-    idToken,
-  })
-}
-
 export function createJournalDraft({ idToken, payload }) {
   return requestJson('/api/v1/journals', {
     method: 'POST',
     idToken,
     body: payload,
-  })
-}
-
-export function updateJournalDraft({ idToken, journalId, payload }) {
-  return requestJson(`/api/v1/journals/${encodeURIComponent(journalId)}`, {
-    method: 'PUT',
-    idToken,
-    body: payload,
-  })
-}
-
-export function deleteJournal({ idToken, journalId }) {
-  return requestJson(`/api/v1/journals/${encodeURIComponent(journalId)}`, {
-    method: 'DELETE',
-    idToken,
   })
 }
 
@@ -542,14 +398,13 @@ export function submitJournal({ idToken, journalId }) {
   })
 }
 
-export function approveJournal({ idToken, journalId, decision, reason = '', reviewNote = '' }) {
-  const note = String(reason || reviewNote || '').trim()
+export function approveJournal({ idToken, journalId, decision, reason = '' }) {
   return requestJson(`/api/v1/journals/${encodeURIComponent(journalId)}/approve`, {
     method: 'POST',
     idToken,
     body: {
       decision,
-      ...(note ? { reason: note, review_note: note } : {}),
+      ...(reason.trim() ? { reason: reason.trim() } : {}),
     },
   })
 }
@@ -653,21 +508,6 @@ export function createPeriod({ idToken, payload }) {
   })
 }
 
-export function updatePeriod({ idToken, periodId, payload }) {
-  return requestJson(`/api/v1/periods/${encodeURIComponent(periodId)}`, {
-    method: 'PATCH',
-    idToken,
-    body: payload,
-  })
-}
-
-export function deletePeriod({ idToken, periodId }) {
-  return requestJson(`/api/v1/periods/${encodeURIComponent(periodId)}`, {
-    method: 'DELETE',
-    idToken,
-  })
-}
-
 export function listAccounts({ idToken, accountType = '', isActive = true }) {
   return requestJson(
     `/api/v1/accounts${buildQuery({
@@ -747,101 +587,8 @@ export function createFixedAsset({ idToken, payload }) {
 }
 
 /* =========================
- * Sub-Ledger Approval Workflow & Revision History (4 Tab)
- * ========================= */
-
-function subledgerWorkflowPath(entityType, id, suffix = '') {
-  return `/api/v1/subledger/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}${suffix}`
-}
-
-export function submitSubledgerToSupervisor({ idToken, entityType, id, version = 0, note = '' }) {
-  return requestJson(subledgerWorkflowPath(entityType, id, '/submit-to-supervisor'), {
-    method: 'POST',
-    idToken,
-    body: {
-      ...(version > 0 ? { version } : {}),
-      ...(note.trim() ? { note: note.trim() } : {}),
-    },
-  })
-}
-
-export function requestSubledgerRevision({ idToken, entityType, id, version = 0, note }) {
-  return requestJson(subledgerWorkflowPath(entityType, id, '/request-revision'), {
-    method: 'POST',
-    idToken,
-    body: {
-      ...(version > 0 ? { version } : {}),
-      note: String(note || '').trim(),
-    },
-  })
-}
-
-export function submitSubledgerToAdmin({ idToken, entityType, id, version = 0, note = '' }) {
-  return requestJson(subledgerWorkflowPath(entityType, id, '/submit-to-admin'), {
-    method: 'POST',
-    idToken,
-    body: {
-      ...(version > 0 ? { version } : {}),
-      ...(note.trim() ? { note: note.trim() } : {}),
-    },
-  })
-}
-
-export function approveSubledgerRecord({ idToken, entityType, id, version = 0, note = '' }) {
-  return requestJson(subledgerWorkflowPath(entityType, id, '/approve'), {
-    method: 'POST',
-    idToken,
-    body: {
-      ...(version > 0 ? { version } : {}),
-      ...(note.trim() ? { note: note.trim() } : {}),
-    },
-  })
-}
-
-export function rejectSubledgerRecord({ idToken, entityType, id, version = 0, reason }) {
-  return requestJson(subledgerWorkflowPath(entityType, id, '/reject'), {
-    method: 'POST',
-    idToken,
-    body: {
-      ...(version > 0 ? { version } : {}),
-      reason: String(reason || '').trim(),
-    },
-  })
-}
-
-export function getSubledgerRevisions({ idToken, entityType, id }) {
-  return requestJson(subledgerWorkflowPath(entityType, id, '/revisions'), {
-    method: 'GET',
-    idToken,
-  })
-}
-
-export function editSubledgerRecord({ idToken, entityType, id, payload }) {
-  return requestJson(subledgerWorkflowPath(entityType, id, ''), {
-    method: 'PATCH',
-    idToken,
-    body: payload,
-  })
-}
-
-export function deleteSubledgerRecord({ idToken, entityType, id, version = 0 }) {
-  const qs = version > 0 ? `?version=${encodeURIComponent(version)}` : ''
-  return requestJson(subledgerWorkflowPath(entityType, id, qs), {
-    method: 'DELETE',
-    idToken,
-  })
-}
-
-/* =========================
  * Enterprise Expansion v2.0
  * ========================= */
-
-export function getCompanyOperatingMode({ idToken, companyId }) {
-  return requestJson(`/api/v1/companies/${encodeURIComponent(companyId)}/mode`, {
-    method: 'GET',
-    idToken,
-  })
-}
 
 export function switchOperatingMode({ idToken, companyId, operatingMode, reason = '' }) {
   return requestJson(`/api/v1/companies/${encodeURIComponent(companyId)}/mode`, {
@@ -955,90 +702,4 @@ export function getExecutiveDashboard({ idToken, periodId }) {
     `/api/v1/executive/dashboard${buildQuery({ period_id: periodId })}`,
     { idToken },
   )
-}
-
-/* =========================
- * Supervisor Change Requests (PENDING_ADMIN_APPROVAL)
- * ========================= */
-
-export function createChangeRequest({ idToken, payload }) {
-  return requestJson('/api/v1/change-requests', {
-    method: 'POST',
-    idToken,
-    body: payload,
-  })
-}
-
-export function listChangeRequests({ idToken, entityType = '', status = '' }) {
-  return requestJson(
-    `/api/v1/change-requests${buildQuery({
-      entity_type: entityType,
-      status,
-    })}`,
-    { idToken },
-  )
-}
-
-export function reviewChangeRequest({ idToken, id, decision, reason = '' }) {
-  return requestJson(
-    `/api/v1/change-requests/${encodeURIComponent(id)}/review`,
-    {
-      method: 'POST',
-      idToken,
-      body: {
-        decision,
-        ...(reason.trim() ? { reason: reason.trim() } : {}),
-      },
-    },
-  )
-}
-
-/* =========================
- * Laporan Keuangan
- * ========================= */
-
-export function getFinancialReport({ idToken, periodId = '', mode = '' }) {
-  return requestJson(
-    `/api/v1/reports/financial${buildQuery({
-      period_id: periodId,
-      mode,
-    })}`,
-    { idToken },
-  )
-}
-
-export async function exportFinancialReportCsv({ idToken, periodId = '', mode = '' }) {
-  const token = await resolveLatestIdToken({ fallbackToken: idToken, forceRefresh: false })
-  const qs = buildQuery({ period_id: periodId, mode, format: 'csv' })
-  let response
-  try {
-    response = await fetch(`${API_BASE_URL}/api/v1/reports/financial/export${qs}`, {
-      method: 'GET',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: 'include',
-    })
-  } catch {
-    return {
-      ok: false,
-      status: 0,
-      error: `Tidak dapat terhubung ke backend (${API_BASE_URL}). Pastikan server Golang berjalan.`,
-    }
-  }
-
-  if (!response.ok) {
-    let message = `Gagal mengekspor laporan (HTTP ${response.status}).`
-    try {
-      const payload = await response.json()
-      if (payload?.error) message = payload.error
-    } catch {
-      // Abaikan jika bukan JSON
-    }
-    return { ok: false, status: response.status, error: message }
-  }
-
-  const blob = await response.blob()
-  const disposition = response.headers.get('Content-Disposition') || ''
-  const match = disposition.match(/filename="?([^"]+)"?/i)
-  const filename = match?.[1] || 'laporan-keuangan.csv'
-  return { ok: true, status: response.status, blob, filename }
 }

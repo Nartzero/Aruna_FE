@@ -45,6 +45,7 @@ const MODE_OPTIONS = [
 export default function OperatingModeOnboardingCard({
   companyName,
   companyId,
+  initialCode,
   idToken,
   onComplete,
 }) {
@@ -65,13 +66,8 @@ export default function OperatingModeOnboardingCard({
   async function handleSaveMode() {
     setError('')
     if (selectedMode === 'lean') {
-      setIsSaving(true)
-      try {
-        saveCompanyMode(companyId, 'lean')
-        await onComplete?.('lean')
-      } finally {
-        setIsSaving(false)
-      }
+      saveCompanyMode(companyId, 'lean')
+      onComplete?.('lean')
       return
     }
     if (!idToken || !companyId || companyId === '-') {
@@ -79,37 +75,29 @@ export default function OperatingModeOnboardingCard({
       return
     }
     setIsSaving(true)
-    try {
-      const res = await switchOperatingMode({
-        idToken,
-        companyId,
-        operatingMode: selectedMode,
-        reason: 'Pemilihan jenis perusahaan saat onboarding owner',
-      })
-      if (!res.ok) {
-        setError(
-          res.error ||
-            'Gagal menyimpan jenis perusahaan. Anda dapat melewati langkah ini dan mengaturnya nanti di Pengaturan.',
-        )
-        return
-      }
-      const finalMode = res.data?.operating_mode || selectedMode
-      saveCompanyMode(companyId, finalMode)
-      await onComplete?.(finalMode)
-    } finally {
-      setIsSaving(false)
+    const res = await switchOperatingMode({
+      idToken,
+      companyId,
+      operatingMode: selectedMode,
+      reason: 'Pemilihan jenis perusahaan saat onboarding owner',
+    })
+    setIsSaving(false)
+    if (!res.ok) {
+      setError(
+        res.error ||
+          'Gagal menyimpan jenis perusahaan. Anda dapat melewati langkah ini dan mengaturnya nanti di Pengaturan.',
+      )
+      return
     }
+    const finalMode = res.data?.operating_mode || selectedMode
+    saveCompanyMode(companyId, finalMode)
+    onComplete?.(finalMode)
   }
 
-  async function handleSkip() {
+  function handleSkip() {
     setError('')
-    setIsSaving(true)
-    try {
-      saveCompanyMode(companyId, 'lean')
-      await onComplete?.('lean')
-    } finally {
-      setIsSaving(false)
-    }
+    saveCompanyMode(companyId, 'lean')
+    onComplete?.('lean')
   }
 
   const selectedLabel =
@@ -137,7 +125,7 @@ export default function OperatingModeOnboardingCard({
           </p>
         </div>
 
-        {/* ID perusahaan dapat disalin untuk referensi admin */}
+        {/* Kode perusahaan tetap terlihat dan dapat disalin sesuai A.1.0.0.0.md */}
         <div className="session-info" style={{ marginBottom: 16 }}>
           <div className="session-row">
             <span className="session-label">ID Perusahaan</span>
@@ -153,8 +141,17 @@ export default function OperatingModeOnboardingCard({
             </span>
           </div>
           <div className="session-row">
-            <span className="session-label">Keamanan Login</span>
-            <span className="session-value">Verifikasi Email OTP (Resend)</span>
+            <span className="session-label">Kode Perusahaan</span>
+            <span className="session-value code-inline-row">
+              <code className="mono-chip">{initialCode}</code>
+              <button
+                type="button"
+                className="copy-mini-button copy-mini-primary"
+                onClick={() => handleCopy('initialCode', initialCode)}
+              >
+                {copiedField === 'initialCode' ? 'Disalin' : 'Salin'}
+              </button>
+            </span>
           </div>
         </div>
 

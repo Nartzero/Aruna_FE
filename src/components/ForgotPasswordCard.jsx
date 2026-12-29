@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import {
-  normalizeOtpCode,
-  requestForgotPasswordOTP,
+  normalizeAccessCode,
+  normalizeCompanyName,
   resetForgotPassword,
+  verifyForgotPasswordCompany,
 } from '../services/apiService'
 
 function EyeIcon({ visible }) {
@@ -66,88 +67,81 @@ function ArrowLeftIcon() {
 
 export default function ForgotPasswordCard({
   accessType,
+  initialCompanyName = '',
+  initialCompanyCode = '',
   initialEmail = '',
   passwordRules = [],
   onBackToLogin,
   onResetSuccess,
 }) {
-  const [step, setStep] = useState('request') // 'request' | 'reset'
+  const [step, setStep] = useState('verify') // 'verify' | 'reset'
+  const [companyName, setCompanyName] = useState(initialCompanyName)
+  const [companyCode, setCompanyCode] = useState(initialCompanyCode)
+  const [verifiedData, setVerifiedData] = useState(null)
+
   const [email, setEmail] = useState(initialEmail)
-  const [challengeData, setChallengeData] = useState(null)
-  const [otp, setOtp] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [cooldown, setCooldown] = useState(0)
 
+  const [showCode, setShowCode] = useState(true)
   const [showNewPassword, setShowNewPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
 
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   const isOperator = accessType === 'operator'
   const roleLabel = isOperator ? 'Operator' : 'Pengguna'
 
-  useEffect(() => {
-    if (cooldown <= 0) return undefined
-    const timer = window.setInterval(() => {
-      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1))
-    }, 1000)
-    return () => window.clearInterval(timer)
-  }, [cooldown])
+  async function handleVerifyCompany(event) {
+    event.preventDefault()
+    setError('')
 
-  async function issueOtp() {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(email.trim())) {
-      setError('Masukkan alamat email yang valid.')
-      return false
+    if (normalizeCompanyName(companyName).length < 2) {
+      setError('Nama perusahaan wajib diisi minimal 2 karakter.')
+      return
+    }
+    if (normalizeAccessCode(companyCode).length < 4) {
+      setError('Kode perusahaan wajib diisi.')
+      return
     }
 
-    setError('')
-    setNotice('')
     setIsSubmitting(true)
-    const res = await requestForgotPasswordOTP({ email })
+    const res = await verifyForgotPasswordCompany({
+      companyName,
+      accessCode: companyCode,
+    })
     setIsSubmitting(false)
 
-    if (!res.ok || !res.data?.challenge_id) {
-      setError(res.error || 'Gagal mengirim kode OTP ke email Anda.')
-      return false
+    if (!res.ok || !res.data?.valid || !res.data?.reset_token) {
+      setError(res.error || 'Nama perusahaan atau kode perusahaan tidak valid.')
+      return
     }
 
-    setChallengeData({
-      challengeId: res.data.challenge_id,
-      emailMasked: res.data.email_masked || email.trim().toLowerCase(),
+    setVerifiedData({
+      companyId: res.data.company_id,
+      companyName: res.data.company_name || companyName.trim(),
+      resetToken: res.data.reset_token,
       expiresAt: res.data.expires_at,
     })
-    setCooldown(Math.max(0, Number(res.data.resend_available_in) || 30))
-    setNotice(`Kode OTP 5 digit telah dikirim ke ${res.data.email_masked || email.trim()}.`)
     setStep('reset')
-    return true
   }
 
-  async function handleRequestOtp(event) {
-    event.preventDefault()
-    await issueOtp()
-  }
-
-  function handleChangeEmail() {
-    setStep('request')
-    setChallengeData(null)
-    setOtp('')
+  function handleChangeCompany() {
+    setStep('verify')
+    setVerifiedData(null)
     setNewPassword('')
     setConfirmPassword('')
     setError('')
-    setNotice('')
   }
 
   async function handleResetSubmit(event) {
     event.preventDefault()
     setError('')
 
-    const cleanOtp = normalizeOtpCode(otp)
-    if (cleanOtp.length !== 5) {
-      setError('Masukkan 5 digit kode OTP yang dikirim ke email Anda.')
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!emailRegex.test(email.trim())) {
+      setError('Masukkan alamat email yang valid.')
       return
     }
 
@@ -164,20 +158,27 @@ export default function ForgotPasswordCard({
 
     setIsSubmitting(true)
     const res = await resetForgotPassword({
-      challengeId: challengeData?.challengeId || '',
+      resetToken: verifiedData?.resetToken || '',
+      companyName: verifiedData?.companyName || companyName,
+      accessCode: companyCode,
       email,
-      otp: cleanOtp,
       newPassword,
     })
     setIsSubmitting(false)
 
     if (!res.ok) {
+      if (res.status === 403 && /token/i.test(res.error || '')) {
+        setStep('verify')
+        setVerifiedData(null)
+      }
       setError(res.error || 'Gagal memperbarui kata sandi.')
       return
     }
 
     onResetSuccess?.({
       email: email.trim().toLowerCase(),
+      companyName: normalizeCompanyName(verifiedData?.companyName || companyName),
+      companyCode: normalizeAccessCode(companyCode),
     })
   }
 
@@ -204,29 +205,27 @@ export default function ForgotPasswordCard({
         </div>
 
         <div className="brand-header brand-header-compact">
-          <span className="brand-mark" aria-hidden="true">
-            <img className="brand-logo" src="/aruna-logo.png" alt="" /> aruna
-          </span>
+          <span className="brand-mark" aria-hidden="true"><img className="brand-logo" src="/aruna-logo.png" alt="" /> aruna</span>
           <h1 id="forgot-title" className="auth-title role-title">
             Lupa Kata Sandi
           </h1>
           <p className="auth-subtitle">
-            {step === 'request'
-              ? 'Masukkan email terdaftar Anda. Kami akan mengirimkan kode OTP 5 digit melalui Resend.'
-              : 'Masukkan kode OTP 5 digit dari email Anda dan tentukan kata sandi baru.'}
+            {step === 'verify'
+              ? 'Masukkan nama perusahaan dan kode perusahaan terlebih dahulu untuk memverifikasi akses reset kata sandi.'
+              : 'Perusahaan telah terkonfirmasi valid. Silakan perbarui kata sandi akun Anda.'}
           </p>
         </div>
 
         <div className="reset-steps" aria-label="Tahapan reset kata sandi">
           <div
             className={`reset-step-pill ${
-              step === 'request' ? 'active' : 'done'
+              step === 'verify' ? 'active' : 'done'
             }`}
           >
             <span className="reset-step-num" aria-hidden="true">
               {step === 'reset' ? '✓' : '1'}
             </span>
-            <span>Kirim OTP Email</span>
+            <span>Verifikasi Perusahaan</span>
           </div>
           <div
             className={`reset-step-pill ${step === 'reset' ? 'active' : ''}`}
@@ -234,7 +233,7 @@ export default function ForgotPasswordCard({
             <span className="reset-step-num" aria-hidden="true">
               2
             </span>
-            <span>Verifikasi & Sandi Baru</span>
+            <span>Perbarui Sandi</span>
           </div>
         </div>
 
@@ -244,17 +243,101 @@ export default function ForgotPasswordCard({
           </p>
         )}
 
-        {!error && notice && (
-          <p className="alert alert-success" role="status">
-            {notice}
-          </p>
-        )}
+        {step === 'verify' ? (
+          <form className="auth-form" onSubmit={handleVerifyCompany} noValidate>
+            <div className="field">
+              <label className="field-label" htmlFor="fp-companyName">
+                Nama Perusahaan
+              </label>
+              <input
+                id="fp-companyName"
+                name="companyName"
+                type="text"
+                className="field-input"
+                placeholder="Contoh: PT Aruna Nusantara"
+                autoComplete="organization"
+                value={companyName}
+                onChange={(e) => {
+                  setCompanyName(e.target.value)
+                  if (error) setError('')
+                }}
+                disabled={isSubmitting}
+                required
+              />
+            </div>
 
-        {step === 'request' ? (
-          <form className="auth-form" onSubmit={handleRequestOtp} noValidate>
+            <div className="field">
+              <label className="field-label" htmlFor="fp-companyCode">
+                Kode Perusahaan
+              </label>
+              <div className="password-wrapper">
+                <input
+                  id="fp-companyCode"
+                  name="companyCode"
+                  type={showCode ? 'text' : 'password'}
+                  className="field-input field-input-password field-mono"
+                  placeholder="Contoh: ARUNA-1A2B3C4D"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={companyCode}
+                  onChange={(e) => {
+                    setCompanyCode(e.target.value)
+                    if (error) setError('')
+                  }}
+                  disabled={isSubmitting}
+                  required
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShowCode((prev) => !prev)}
+                  aria-label={
+                    showCode
+                      ? 'Sembunyikan kode perusahaan'
+                      : 'Perlihatkan kode perusahaan'
+                  }
+                  aria-pressed={showCode}
+                  disabled={isSubmitting}
+                >
+                  <EyeIcon visible={showCode} />
+                </button>
+              </div>
+              <span className="field-hint">
+                Operator maupun Pengguna wajib menggunakan nama dan kode
+                perusahaan aktif yang terkonfirmasi server.
+              </span>
+            </div>
+
+            <button
+              type="submit"
+              className="submit-button"
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? 'Memverifikasi...' : 'Verifikasi Perusahaan'}
+            </button>
+          </form>
+        ) : (
+          <form className="auth-form" onSubmit={handleResetSubmit} noValidate>
+            <div className="alert alert-success" role="status" style={{ marginBottom: 0 }}>
+              <div className="field-label-row">
+                <span>
+                  Perusahaan <strong>{verifiedData?.companyName}</strong> valid.
+                </span>
+                <button
+                  type="button"
+                  className="text-link-button"
+                  onClick={handleChangeCompany}
+                  disabled={isSubmitting}
+                >
+                  Ubah
+                </button>
+              </div>
+            </div>
+
             <div className="field">
               <label className="field-label" htmlFor="fp-email">
-                Email Akun Terdaftar
+                Email Akun
               </label>
               <input
                 id="fp-email"
@@ -271,64 +354,6 @@ export default function ForgotPasswordCard({
                 disabled={isSubmitting}
                 required
               />
-              <span className="field-hint">
-                Kode OTP hanya berlaku satu kali dan memiliki batas waktu kedaluwarsa.
-              </span>
-            </div>
-
-            <button
-              type="submit"
-              className="submit-button"
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? 'Mengirim OTP...' : 'Kirim Kode OTP'}
-            </button>
-          </form>
-        ) : (
-          <form className="auth-form" onSubmit={handleResetSubmit} noValidate>
-            <div className="field">
-              <div className="field-label-row">
-                <label className="field-label" htmlFor="fp-otp">
-                  Kode OTP 5 Digit ({challengeData?.emailMasked})
-                </label>
-                <button
-                  type="button"
-                  className="text-link-button"
-                  onClick={handleChangeEmail}
-                  disabled={isSubmitting}
-                >
-                  Ubah email
-                </button>
-              </div>
-              <input
-                id="fp-otp"
-                name="otp"
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={5}
-                className="field-input field-mono"
-                placeholder="00000"
-                autoComplete="one-time-code"
-                value={otp}
-                onChange={(e) => {
-                  setOtp(normalizeOtpCode(e.target.value))
-                  if (error) setError('')
-                }}
-                disabled={isSubmitting}
-                required
-              />
-              <div className="otp-meta">
-                <span>Cek kotak masuk atau folder spam email Anda.</span>
-                <button
-                  type="button"
-                  className="text-link-button"
-                  onClick={issueOtp}
-                  disabled={cooldown > 0 || isSubmitting}
-                >
-                  {cooldown > 0 ? `Kirim ulang (${cooldown}d)` : 'Kirim ulang OTP'}
-                </button>
-              </div>
             </div>
 
             <div className="field">

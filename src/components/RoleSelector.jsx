@@ -100,8 +100,8 @@ export default function RoleSelector({ onSelect, notice = '' }) {
             <span className="role-content">
               <span className="role-label">Operator</span>
               <span className="role-desc">
-                Masuk dengan verifikasi OTP email (Resend) atau daftarkan
-                perusahaan baru.
+                Masukkan nama perusahaan dan kode perusahaan yang dibuat oleh
+                server, atau daftarkan perusahaan baru.
               </span>
             </span>
             <span className="role-arrow">
@@ -120,8 +120,8 @@ export default function RoleSelector({ onSelect, notice = '' }) {
             <span className="role-content">
               <span className="role-label">Pengguna</span>
               <span className="role-desc">
-                Masuk dengan verifikasi OTP email atau ajukan bergabung ke
-                perusahaan dengan nama perusahaan tujuan.
+                Masuk atau ajukan bergabung ke perusahaan cukup menggunakan kode
+                perusahaan aktif.
               </span>
             </span>
             <span className="role-arrow">

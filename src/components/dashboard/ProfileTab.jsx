@@ -14,10 +14,10 @@ import {
 import { getEffectiveRole, getRoleDisplayLabel } from '../../utils/rbac'
 
 const PASSWORD_RULES = [
-  { id: 'length', label: 'Minimal 6 karakter', test: (v) => v.length >= 6 },
-  { id: 'upper', label: 'Harus ada huruf besar', test: (v) => /[A-Z]/.test(v) },
-  { id: 'number', label: 'Harus ada nomor', test: (v) => /[0-9]/.test(v) },
-  { id: 'symbol', label: 'Harus ada simbol', test: (v) => /[^A-Za-z0-9]/.test(v) },
+  { id: 'length', label: 'Minimal 8 karakter', test: (v) => v.length >= 8 },
+  { id: 'upper', label: 'Minimal 1 huruf besar', test: (v) => /[A-Z]/.test(v) },
+  { id: 'lower', label: 'Minimal 1 huruf kecil', test: (v) => /[a-z]/.test(v) },
+  { id: 'digit', label: 'Minimal 1 angka', test: (v) => /\d/.test(v) },
 ]
 
 function resizeImageToDataUrl(file, size = 240) {
@@ -83,17 +83,9 @@ export default function ProfileTab({ session, onSessionUpdate }) {
   const avatarChar = displayName.trim().charAt(0).toUpperCase() || 'A'
   const roleLabel = getRoleDisplayLabel(session)
 
-  const sessionRef = useRef(session)
-  const onSessionUpdateRef = useRef(onSessionUpdate)
-  useEffect(() => {
-    sessionRef.current = session
-    onSessionUpdateRef.current = onSessionUpdate
-  }, [session, onSessionUpdate])
-
   const loadNameRequest = useCallback(async () => {
-    const idToken = sessionRef.current?.idToken
-    if (isAdmin || !idToken) return
-    const res = await getMyNameRequest(idToken)
+    if (isAdmin || !session.idToken) return
+    const res = await getMyNameRequest(session.idToken)
     if (res.ok && res.data) {
       setNameRequest(res.data)
       if (
@@ -101,25 +93,24 @@ export default function ProfileTab({ session, onSessionUpdate }) {
         res.data.requested_name &&
         res.data.requested_name !== initialName
       ) {
-        const latestSession = sessionRef.current
         await updateAccountDisplayName(res.data.requested_name).catch(() => {})
-        onSessionUpdateRef.current?.({
-          ...latestSession,
-          user: latestSession.user
-            ? { ...latestSession.user, displayName: res.data.requested_name }
-            : latestSession.user,
+        onSessionUpdate?.({
+          ...session,
+          user: session.user
+            ? { ...session.user, displayName: res.data.requested_name }
+            : session.user,
           profile: {
-            ...(latestSession.profile || {}),
+            ...(session.profile || {}),
             display_name: res.data.requested_name,
             full_name: res.data.requested_name,
           },
-          member: latestSession.member
-            ? { ...latestSession.member, display_name: res.data.requested_name }
-            : latestSession.member,
+          member: session.member
+            ? { ...session.member, display_name: res.data.requested_name }
+            : session.member,
         })
       }
     }
-  }, [isAdmin, session.idToken, initialName])
+  }, [isAdmin, session, initialName, onSessionUpdate])
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -496,7 +487,7 @@ export default function ProfileTab({ session, onSessionUpdate }) {
               id="prof-new-pw"
               type={showPasswords ? 'text' : 'password'}
               className="dash-input"
-              placeholder="Minimal 6 karakter (huruf besar, angka, simbol)"
+              placeholder="Minimal 8 karakter"
               autoComplete="new-password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}

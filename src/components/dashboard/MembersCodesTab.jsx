@@ -6,6 +6,7 @@ import {
   listNameChangeRequests,
   reviewNameChangeRequest,
   revokeMemberByEmail,
+  rotateCodeManual,
 } from '../../services/apiService'
 import { formatDateID } from '../../utils/money'
 
@@ -24,7 +25,7 @@ const STATUS_BADGE = {
   revoked: 'badge-error',
 }
 
-export default function MembersCodesTab({ idToken }) {
+export default function MembersCodesTab({ idToken, defaultCompanyName = '' }) {
   const [members, setMembers] = useState([])
   const [nameRequests, setNameRequests] = useState([])
   const [statusFilter, setStatusFilter] = useState('pending')
@@ -34,13 +35,19 @@ export default function MembersCodesTab({ idToken }) {
     email: '',
     userCode: '',
     role: 'staff',
-    scopes: [],
+    scopes: ['sales'],
+    broadcastOptedIn: true,
   })
   const [revokeEmail, setRevokeEmail] = useState('')
+  const [rotateForm, setRotateForm] = useState({
+    companyName: defaultCompanyName,
+    recipientsText: '',
+  })
 
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [rotationResult, setRotationResult] = useState(null)
 
   const loadMembers = useCallback(async () => {
     setLoadingMembers(true)
@@ -106,7 +113,8 @@ export default function MembersCodesTab({ idToken }) {
       scopes:
         Array.isArray(member.scopes) && member.scopes.length > 0
           ? member.scopes
-          : [],
+          : ['sales'],
+      broadcastOptedIn: true,
     })
     setError('')
     setNotice(`Email ${member.email} dipilih. Klik "Setujui & Aktifkan" untuk ACC.`)
@@ -123,18 +131,19 @@ export default function MembersCodesTab({ idToken }) {
       userCode: approveForm.userCode,
       role: approveForm.role,
       scopes: approveForm.role === 'staff' ? approveForm.scopes : ALL_SCOPES,
-      broadcastOptedIn: false,
+      broadcastOptedIn: approveForm.broadcastOptedIn,
     })
     setBusy('')
     if (!res.ok) return setError(res.error)
     setNotice(
-      `Anggota ${approveForm.email} berhasil disetujui sebagai peran dasar ${approveForm.role} (status: active). Akses detail per divisi dapat diatur di tab Delegasi RBAC.`,
+      `Anggota ${approveForm.email} berhasil disetujui sebagai ${approveForm.role} (status: active).`,
     )
     setApproveForm({
       email: '',
       userCode: '',
       role: 'staff',
-      scopes: [],
+      scopes: ['sales'],
+      broadcastOptedIn: true,
     })
     await loadMembers()
   }
@@ -157,6 +166,33 @@ export default function MembersCodesTab({ idToken }) {
     if (!revokeEmail.trim()) return
     await handleQuickRevoke(revokeEmail.trim())
     setRevokeEmail('')
+  }
+
+  async function handleRotate(event) {
+    event.preventDefault()
+    const recipients = rotateForm.recipientsText
+      .split(/[\s,;]+/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+
+    if (recipients.length === 0) {
+      setError('Masukkan minimal 1 alamat email penerima broadcast.')
+      return
+    }
+
+    setError('')
+    setNotice('')
+    setRotationResult(null)
+    setBusy('rotate')
+    const res = await rotateCodeManual({
+      idToken,
+      companyName: rotateForm.companyName,
+      recipients,
+    })
+    setBusy('')
+    if (!res.ok) return setError(res.error)
+    setRotationResult(res.data)
+    setNotice('Rotasi kode manual anti-bocor berhasil dijalankan & disiarkan via Resend.')
   }
 
   return (
@@ -382,7 +418,7 @@ export default function MembersCodesTab({ idToken }) {
 
             <div className="field">
               <label className="field-label" htmlFor="ap-role">
-                Peran Dasar (Global)
+                Peran (Role)
               </label>
               <select
                 id="ap-role"
@@ -396,16 +432,11 @@ export default function MembersCodesTab({ idToken }) {
                 <option value="supervisor">Supervisor</option>
                 <option value="admin">Admin</option>
               </select>
-              <span className="field-hint">
-                Ini hanya peran dasar/global akun (bukan pengganti RBAC divisi).
-                Akses detail per divisi (12 role/scope seperti viewer, maker, dll.)
-                diatur melalui tab <strong>Delegasi RBAC</strong> di menu Enterprise.
-              </span>
             </div>
 
             {approveForm.role === 'staff' && (
               <div className="field">
-                <span className="field-label">Scopes Operasional Awal (opsional)</span>
+                <span className="field-label">Scopes Operasional</span>
                 <div className="scope-grid">
                   {ALL_SCOPES.map((scope) => (
                     <label key={scope} className="scope-chip">
@@ -418,11 +449,22 @@ export default function MembersCodesTab({ idToken }) {
                     </label>
                   ))}
                 </div>
-                <span className="field-hint">
-                  Biarkan kosong untuk hak akses paling terbatas (least privilege).
-                </span>
               </div>
             )}
+
+            <label className="scope-chip" style={{ alignSelf: 'flex-start' }}>
+              <input
+                type="checkbox"
+                checked={approveForm.broadcastOptedIn}
+                onChange={(e) =>
+                  setApproveForm((p) => ({
+                    ...p,
+                    broadcastOptedIn: e.target.checked,
+                  }))
+                }
+              />
+              <span>Masukkan ke daftar broadcast kode Resend</span>
+            </label>
 
             <div>
               <button
@@ -439,10 +481,80 @@ export default function MembersCodesTab({ idToken }) {
         <div className="dash-form" style={{ gap: 16 }}>
           <section className="dash-card">
             <div>
-              <h2 className="dash-card-title">Cabut Akses Anggota</h2>
+              <h2 className="dash-card-title">Rotasi Kode Manual (Anti-Bocor)</h2>
               <p className="dash-card-desc">
-                Cabut akses pengguna dari perusahaan secara langsung (sesi akan segera tidak berlaku).
+                Perbarui kode perusahaan dan kirimkan ke daftar email penerima.
               </p>
+            </div>
+
+            <form className="dash-form" onSubmit={handleRotate}>
+              <div className="field">
+                <label className="field-label" htmlFor="rot-company">
+                  Nama Perusahaan
+                </label>
+                <input
+                  id="rot-company"
+                  className="dash-input"
+                  placeholder="PT Aruna Nusantara"
+                  value={rotateForm.companyName}
+                  onChange={(e) =>
+                    setRotateForm((p) => ({ ...p, companyName: e.target.value }))
+                  }
+                  required
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="rot-recipients">
+                  Email Penerima (pisahkan dengan koma/baris)
+                </label>
+                <textarea
+                  id="rot-recipients"
+                  className="dash-textarea"
+                  placeholder="staf1@perusahaan.com, staf2@perusahaan.com"
+                  value={rotateForm.recipientsText}
+                  onChange={(e) =>
+                    setRotateForm((p) => ({
+                      ...p,
+                      recipientsText: e.target.value,
+                    }))
+                  }
+                  required
+                />
+              </div>
+              <div>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={busy === 'rotate'}
+                >
+                  {busy === 'rotate'
+                    ? 'Merotasi & Mengirim...'
+                    : 'Rotasi Kode & Broadcast'}
+                </button>
+              </div>
+            </form>
+
+            {rotationResult && (
+              <div className="session-info" style={{ marginBottom: 0 }}>
+                <div className="session-row">
+                  <span className="session-label">Cycle ID</span>
+                  <span className="session-value">
+                    <code className="mono-chip">{rotationResult.cycle_id}</code>
+                  </span>
+                </div>
+                <div className="session-row">
+                  <span className="session-label">Terkirim / Penerima</span>
+                  <span className="session-value">
+                    {rotationResult.sent_count} / {rotationResult.recipient_count}
+                  </span>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="dash-card">
+            <div>
+              <h2 className="dash-card-title">Cabut Akses Anggota</h2>
             </div>
             <form className="dash-inline-form" onSubmit={handleRevokeSubmit}>
               <div className="field">

@@ -1,25 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { listAccounts, listParties, listPeriods } from '../services/apiService'
 import { formatDateID } from '../utils/money'
 
-const PERIOD_TYPE_LABELS = {
-  ANNUAL: 'Tahunan',
-  MONTHLY: 'Bulanan',
-  SUB_PERIOD: 'Sub-Periode',
-}
-
 export function formatPeriodOptions(periods = []) {
-  return periods.map((p) => {
-    const pt = String(p.period_type || 'MONTHLY').toUpperCase()
-    const ptLabel = PERIOD_TYPE_LABELS[pt] || pt
-    return {
-      value: p.id,
-      label: `[${ptLabel}] ${p.name} (${formatDateID(p.start_date)} – ${formatDateID(p.end_date)})`,
-      badge: p.status,
-      keywords: `${p.name} ${pt} ${ptLabel} ${p.start_date} ${p.end_date} ${p.status}`,
-      raw: p,
-    }
-  })
+  return periods.map((p) => ({
+    value: p.id,
+    label: `${p.name} (${formatDateID(p.start_date)} – ${formatDateID(p.end_date)})`,
+    badge: p.status,
+    keywords: `${p.name} ${p.start_date} ${p.end_date} ${p.status}`,
+    raw: p,
+  }))
 }
 
 export function formatAccountOptions(accounts = [], preferredTypes = []) {
@@ -77,42 +67,35 @@ export function useLookupOptions(
   const [accounts, setAccounts] = useState([])
   const [parties, setParties] = useState([])
   const [loading, setLoading] = useState(false)
-  const hasToken = Boolean(idToken)
-  const idTokenRef = useRef(idToken)
-
-  useEffect(() => {
-    idTokenRef.current = idToken
-  }, [idToken])
 
   const reload = useCallback(async () => {
-    const token = idTokenRef.current
-    if (!hasToken || !token) return
+    if (!idToken) return
     setLoading(true)
     const tasks = []
     if (needPeriods) {
       tasks.push(
-        listPeriods({ idToken: token, status: periodStatus }).then((r) => {
+        listPeriods({ idToken, status: periodStatus }).then((r) => {
           if (r.ok && Array.isArray(r.data)) setPeriods(r.data)
         }),
       )
     }
     if (needAccounts) {
       tasks.push(
-        listAccounts({ idToken: token }).then((r) => {
+        listAccounts({ idToken }).then((r) => {
           if (r.ok && Array.isArray(r.data)) setAccounts(r.data)
         }),
       )
     }
     if (needParties) {
       tasks.push(
-        listParties({ idToken: token }).then((r) => {
+        listParties({ idToken }).then((r) => {
           if (r.ok && Array.isArray(r.data)) setParties(r.data)
         }),
       )
     }
     await Promise.all(tasks)
     setLoading(false)
-  }, [hasToken, needPeriods, periodStatus, needAccounts, needParties])
+  }, [idToken, needPeriods, periodStatus, needAccounts, needParties])
 
   useEffect(() => {
     const tid = window.setTimeout(() => {

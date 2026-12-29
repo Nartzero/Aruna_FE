@@ -3,39 +3,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   createAccount,
   createPeriod,
-  deletePeriod,
   listAccounts,
   listPeriods,
-  updatePeriod,
 } from '../../services/apiService'
 import { formatDateID } from '../../utils/money'
 import { getEffectiveRole } from '../../utils/rbac'
-
-const PERIOD_TYPES = [
-  { value: 'MONTHLY', label: 'Bulanan' },
-  { value: 'ANNUAL', label: 'Tahunan (FY)' },
-  { value: 'SUB_PERIOD', label: 'Sub-Periode / Kuartal' },
-]
-
-const PERIOD_TYPE_LABELS = {
-  ANNUAL: 'Tahunan',
-  MONTHLY: 'Bulanan',
-  SUB_PERIOD: 'Sub-Periode',
-}
-
-const PERIOD_STATUS_LABELS = {
-  open: 'Open',
-  soft_close: 'Soft Close',
-  locked: 'Locked',
-  archived: 'Archived',
-}
-
-const PERIOD_STATUS_BADGE = {
-  open: 'badge-success',
-  soft_close: 'badge-warning',
-  locked: 'badge-error',
-  archived: 'badge-info',
-}
 
 const ACCOUNT_TYPES = [
   { value: 'asset', label: 'Asset (Harta)' },
@@ -85,7 +57,6 @@ export default function MasterAccountsPeriodsTab({ idToken, session }) {
     const year = new Date().getFullYear()
     return {
       name: `FY ${year}`,
-      period_type: 'ANNUAL',
       start_date: `${year}-01-01`,
       end_date: `${year}-12-31`,
       status: 'open',
@@ -178,7 +149,6 @@ export default function MasterAccountsPeriodsTab({ idToken, session }) {
       idToken,
       payload: {
         name: periodForm.name.trim(),
-        period_type: periodForm.period_type,
         start_date: periodForm.start_date,
         end_date: periodForm.end_date,
         status: periodForm.status,
@@ -188,32 +158,6 @@ export default function MasterAccountsPeriodsTab({ idToken, session }) {
     if (!res.ok) return setError(res.error)
     setNotice(`Periode fiskal ${periodForm.name.trim()} berhasil dibuat.`)
     setShowForm(false)
-    await loadData()
-  }
-
-  async function handleTransitionPeriod(period, nextStatus, label) {
-    setError('')
-    setNotice('')
-    setBusy(true)
-    const res = await updatePeriod({
-      idToken,
-      periodId: period.id,
-      payload: { status: nextStatus },
-    })
-    setBusy(false)
-    if (!res.ok) return setError(res.error)
-    setNotice(`Status periode ${period.name} diubah menjadi ${label}.`)
-    await loadData()
-  }
-
-  async function handleDeletePeriod(period) {
-    setError('')
-    setNotice('')
-    setBusy(true)
-    const res = await deletePeriod({ idToken, periodId: period.id })
-    setBusy(false)
-    if (!res.ok) return setError(res.error)
-    setNotice(`Periode kosong ${period.name} berhasil dihapus.`)
     await loadData()
   }
 
@@ -403,21 +347,6 @@ export default function MasterAccountsPeriodsTab({ idToken, session }) {
               />
             </div>
             <div className="field">
-              <label className="field-label" htmlFor="per-type">Jenis Periode</label>
-              <select
-                id="per-type"
-                className="dash-select"
-                value={periodForm.period_type}
-                onChange={(e) => setPeriodForm((p) => ({ ...p, period_type: e.target.value }))}
-              >
-                {PERIOD_TYPES.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
               <label className="field-label" htmlFor="per-status">Status</label>
               <select
                 id="per-status"
@@ -426,7 +355,6 @@ export default function MasterAccountsPeriodsTab({ idToken, session }) {
                 onChange={(e) => setPeriodForm((p) => ({ ...p, status: e.target.value }))}
               >
                 <option value="open">Open</option>
-                <option value="soft_close">Soft Close</option>
                 <option value="locked">Locked</option>
               </select>
             </div>
@@ -523,120 +451,29 @@ export default function MasterAccountsPeriodsTab({ idToken, session }) {
               <thead>
                 <tr>
                   <th>Nama Periode</th>
-                  <th>Jenis</th>
                   <th>Tanggal Mulai</th>
                   <th>Tanggal Selesai</th>
                   <th>Status</th>
-                  {isAdmin && <th>Aksi</th>}
                 </tr>
               </thead>
               <tbody>
-                {periods.map((p) => {
-                  const pt = String(p.period_type || 'MONTHLY').toUpperCase()
-                  const st = String(p.status || 'open').toLowerCase()
-                  return (
-                    <tr key={p.id}>
-                      <td>
-                        <strong>{p.name}</strong>
-                      </td>
-                      <td>
-                        <span className="status-badge badge-info" style={{ marginTop: 0 }}>
-                          {PERIOD_TYPE_LABELS[pt] || pt}
-                        </span>
-                      </td>
-                      <td>{formatDateID(p.start_date)}</td>
-                      <td>{formatDateID(p.end_date)}</td>
-                      <td>
-                        <span
-                          className={`status-badge ${PERIOD_STATUS_BADGE[st] || 'badge-info'}`}
-                          style={{ marginTop: 0 }}
-                        >
-                          {PERIOD_STATUS_LABELS[st] || displayLabel(st)}
-                        </span>
-                      </td>
-                      {isAdmin && (
-                        <td>
-                          <div className="table-actions" style={{ flexWrap: 'wrap' }}>
-                            {st === 'open' && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="btn btn-outline btn-sm"
-                                  disabled={busy}
-                                  onClick={() => void handleTransitionPeriod(p, 'soft_close', 'Soft Close')}
-                                >
-                                  Tutup Sementara
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-primary btn-sm"
-                                  disabled={busy}
-                                  onClick={() => void handleTransitionPeriod(p, 'locked', 'Locked')}
-                                >
-                                  Kunci
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-outline btn-sm"
-                                  disabled={busy}
-                                  onClick={() => void handleTransitionPeriod(p, 'archived', 'Archived')}
-                                >
-                                  Arsipkan
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-danger btn-sm"
-                                  disabled={busy}
-                                  onClick={() => void handleDeletePeriod(p)}
-                                >
-                                  Hapus
-                                </button>
-                              </>
-                            )}
-                            {st === 'soft_close' && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="btn btn-outline btn-sm"
-                                  disabled={busy}
-                                  onClick={() => void handleTransitionPeriod(p, 'open', 'Open')}
-                                >
-                                  Buka Kembali
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-primary btn-sm"
-                                  disabled={busy}
-                                  onClick={() => void handleTransitionPeriod(p, 'locked', 'Locked')}
-                                >
-                                  Kunci
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-outline btn-sm"
-                                  disabled={busy}
-                                  onClick={() => void handleTransitionPeriod(p, 'archived', 'Archived')}
-                                >
-                                  Arsipkan
-                                </button>
-                              </>
-                            )}
-                            {st === 'locked' && (
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm"
-                                disabled={busy}
-                                onClick={() => void handleTransitionPeriod(p, 'open', 'Open (Reopen)')}
-                              >
-                                Buka Kembali
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  )
-                })}
+                {periods.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      <strong>{p.name}</strong>
+                    </td>
+                    <td>{formatDateID(p.start_date)}</td>
+                    <td>{formatDateID(p.end_date)}</td>
+                    <td>
+                      <span
+                        className={`status-badge ${p.status === 'open' ? 'badge-success' : 'badge-warning'}`}
+                        style={{ marginTop: 0 }}
+                      >
+                        {displayLabel(p.status)}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

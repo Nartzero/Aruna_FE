@@ -32,6 +32,11 @@ export default function SessionCard({ session, isLoggingOut, onLogout }) {
   const accessLabel = ACCESS_LABELS[session.accessType] ?? 'Tidak diketahui'
   const statusMeta =
     BACKEND_STATUS_META[session.backendStatus] ?? BACKEND_STATUS_META.error
+  const maskedCode = session.companyCode
+    ? `${session.companyCode.slice(0, 6)}${'•'.repeat(
+        Math.max(0, session.companyCode.length - 6),
+      )}`
+    : '-'
 
   async function handleCopyToken() {
     if (!session.idToken) return
@@ -85,6 +90,12 @@ export default function SessionCard({ session, isLoggingOut, onLogout }) {
               </span>
             </div>
           )}
+          <div className="session-row">
+            <span className="session-label">Kode Perusahaan</span>
+            <span className="session-value">
+              <code className="mono-chip">{maskedCode}</code>
+            </span>
+          </div>
           {session.member?.company_id && (
             <div className="session-row">
               <span className="session-label">ID Perusahaan</span>

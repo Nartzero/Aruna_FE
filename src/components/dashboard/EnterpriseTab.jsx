@@ -5,7 +5,6 @@ import {
   getAITraceRules,
   getExecutiveDashboard,
   listAIFindings,
-  listMembers,
   listPeriodChecklists,
   listRBACRequests,
   rejectRBACRequest,
@@ -31,242 +30,6 @@ import {
 import SearchableSelect from '../common/SearchableSelect'
 
 const CHECKLIST_STATUSES = ['PENDING', 'IN_PROGRESS', 'READY', 'VERIFIED', 'BLOCKED']
-
-const DIVISION_MODULES = {
-  corpsec_legal: [
-    { key: 'legal_compliance', label: 'Kepatuhan & Legal' },
-    { key: 'corporate_secretarial', label: 'Kesekretariatan Perusahaan' },
-  ],
-  fpa_strategy: [
-    { key: 'budget_variance', label: 'Anggaran & Varians (FP&A)' },
-    { key: 'financial_forecast', label: 'Proyeksi Keuangan' },
-  ],
-  treasury: [
-    { key: 'cash_bank', label: 'Kas & Bank' },
-    { key: 'bank_reconciliation', label: 'Rekonsiliasi Bank' },
-    { key: 'cash_forecast', label: 'Proyeksi Arus Kas' },
-  ],
-  ar_billing: [
-    { key: 'accounts_receivable', label: 'Piutang Usaha (AR)' },
-    { key: 'sales_billing', label: 'Penagihan & Faktur Penjualan' },
-    { key: 'ar_aging', label: 'Umur Piutang (AR Aging)' },
-  ],
-  ap_procurement: [
-    { key: 'accounts_payable', label: 'Utang Usaha (AP)' },
-    { key: 'purchase_bills', label: 'Tagihan Pemasok & Pembelian' },
-    { key: 'three_way_match', label: 'Pencocokan 3 Arah (PO-GRN-Invoice)' },
-  ],
-  warehouse_inventory: [
-    { key: 'inventory_valuation', label: 'Persediaan & Valuasi Stok' },
-    { key: 'stock_opname', label: 'Stock Opname & Gudang' },
-  ],
-  operations_assets: [
-    { key: 'fixed_assets', label: 'Aset Tetap' },
-    { key: 'depreciation_schedule', label: 'Jadwal Penyusutan Aset' },
-  ],
-  hr_payroll: [
-    { key: 'payroll_posting', label: 'Penggajian (Payroll)' },
-    { key: 'employee_accrual', label: 'Akrual Karyawan & Tunjangan' },
-  ],
-  tax: [
-    { key: 'tax_reconciliation', label: 'Rekonsiliasi Pajak' },
-    { key: 'vat_withholding', label: 'PPN & PPh' },
-  ],
-  accounting_gl: [
-    { key: 'general_ledger', label: 'Buku Besar (GL)' },
-    { key: 'trial_balance', label: 'Neraca Saldo (Trial Balance)' },
-    { key: 'journal_adjustments', label: 'Jurnal Penyesuaian' },
-  ],
-  internal_control: [
-    { key: 'sod_review', label: 'Tinjauan Segregation of Duties (SoD)' },
-    { key: 'control_testing', label: 'Pengujian Kontrol Internal' },
-  ],
-  internal_audit: [
-    { key: 'audit_trail', label: 'Jejak Audit (Audit Trail)' },
-    { key: 'ai_findings_review', label: 'Tinjauan Temuan AI' },
-  ],
-}
-
-function getModulesForDivision(division) {
-  const mods = DIVISION_MODULES[division]
-  if (Array.isArray(mods) && mods.length > 0) return mods
-  return [{ key: 'general_ledger', label: 'Buku Besar (GL)' }]
-}
-
-function getDefaultModuleKey(division) {
-  return getModulesForDivision(division)[0].key
-}
-
-function getModuleFriendlyLabel(moduleKey, division = '') {
-  const key = String(moduleKey || '').trim()
-  if (!key) return '—'
-  if (division && Array.isArray(DIVISION_MODULES[division])) {
-    const found = DIVISION_MODULES[division].find((m) => m.key === key)
-    if (found) return found.label
-  }
-  for (const mods of Object.values(DIVISION_MODULES)) {
-    const found = mods.find((m) => m.key === key)
-    if (found) return found.label
-  }
-  return displayLabel(key)
-}
-
-const PERMISSION_ACTION_LABELS = {
-  view: 'Lihat',
-  create: 'Buat Draf',
-  update: 'Ubah Draf',
-  approve: 'Setujui',
-  export: 'Ekspor',
-}
-
-const PERMISSION_ACTIONS = [
-  { id: 'view', label: 'Lihat', desc: 'Akses baca data divisi' },
-  { id: 'create', label: 'Buat Draf', desc: 'Input draft / transaksi baru' },
-  { id: 'update', label: 'Ubah Draf', desc: 'Perbarui draft yang belum terkunci' },
-  { id: 'approve', label: 'Setujui', desc: 'Review & approval (khusus checker)' },
-  { id: 'export', label: 'Ekspor', desc: 'Ekspor laporan divisi' },
-]
-
-function getDivisionLabel(division) {
-  const match = ENTERPRISE_DIVISIONS.find((d) => d.value === division)
-  return match ? match.label : displayLabel(division)
-}
-
-function formatPermissionLabel(permission, { showTechnical = false, includeDivision = false } = {}) {
-  const raw = String(permission || '').trim()
-  if (!raw) return '—'
-  if (showTechnical) return raw
-  const colonIdx = raw.indexOf(':')
-  if (colonIdx === -1) {
-    return PERMISSION_ACTION_LABELS[raw.toLowerCase()] || displayLabel(raw)
-  }
-  const divPart = raw.slice(0, colonIdx).trim()
-  const actionPart = raw.slice(colonIdx + 1).trim().toLowerCase()
-  const actionLabel = PERMISSION_ACTION_LABELS[actionPart] || displayLabel(actionPart)
-  if (includeDivision && divPart) {
-    return `${getDivisionLabel(divPart)} · ${actionLabel}`
-  }
-  return actionLabel
-}
-
-function createRuleQuestionnaireDraft(rule, fallbackDivision = 'ar_billing') {
-  const rj = rule?.rules_json && typeof rule.rules_json === 'object' ? rule.rules_json : {}
-  return {
-    division: rule?.division || fallbackDivision,
-    cutoff_day_threshold:
-      rj.cutoff_day_threshold !== undefined && rj.cutoff_day_threshold !== null
-        ? String(rj.cutoff_day_threshold)
-        : '2',
-    anomaly_variance_bps_threshold:
-      rj.anomaly_variance_bps_threshold !== undefined && rj.anomaly_variance_bps_threshold !== null
-        ? String(rj.anomaly_variance_bps_threshold)
-        : '1500',
-    duplicate_invoice_checking:
-      rj.duplicate_invoice_checking !== undefined && rj.duplicate_invoice_checking !== null
-        ? Boolean(rj.duplicate_invoice_checking)
-        : true,
-    reconciliation_tolerance:
-      rj.reconciliation_tolerance !== undefined && rj.reconciliation_tolerance !== null
-        ? String(rj.reconciliation_tolerance)
-        : '0.00',
-    sod_risk_weight:
-      rj.sod_risk_weight !== undefined && rj.sod_risk_weight !== null
-        ? String(rj.sod_risk_weight)
-        : '100',
-    change_reason: '',
-    prepared_at: new Date().toISOString(),
-  }
-}
-
-function buildRuleJsonFromQuestionnaire(existingRulesJson, draft, actorLabel = '') {
-  const base =
-    existingRulesJson && typeof existingRulesJson === 'object' ? { ...existingRulesJson } : {}
-  const cutoffNum = Number(draft.cutoff_day_threshold)
-  const varianceNum = Number(draft.anomaly_variance_bps_threshold)
-  const sodNum = Number(draft.sod_risk_weight)
-  const reconRaw = String(draft.reconciliation_tolerance ?? '').trim()
-
-  return {
-    ...base,
-    division: draft.division,
-    cutoff_day_threshold: Number.isFinite(cutoffNum)
-      ? Math.max(0, Math.min(30, Math.round(cutoffNum)))
-      : 2,
-    anomaly_variance_bps_threshold: Number.isFinite(varianceNum)
-      ? Math.max(0, Math.min(10000, Math.round(varianceNum)))
-      : 1500,
-    duplicate_invoice_checking: Boolean(draft.duplicate_invoice_checking),
-    reconciliation_tolerance: reconRaw || '0.00',
-    sod_risk_weight: Number.isFinite(sodNum) ? Math.max(0, Math.round(sodNum)) : 100,
-    audit_questionnaire: {
-      reason: String(draft.change_reason || '').trim(),
-      source: 'kuesioner_aturan_ai',
-      confirmed_at: draft.prepared_at || new Date().toISOString(),
-      confirmed_by: actorLabel || 'admin',
-    },
-  }
-}
-
-function getPresetPermissions(division, roleScope) {
-  const div = String(division || '').trim()
-  if (!div) return []
-  if (roleScope === 'maker') return [`${div}:view`, `${div}:create`, `${div}:update`]
-  if (roleScope === 'checker') return [`${div}:view`, `${div}:approve`]
-  return [`${div}:view`]
-}
-
-function isActionAllowedForRole(actionId, roleScope) {
-  if (roleScope === 'maker') return actionId !== 'approve'
-  if (roleScope === 'checker') return actionId !== 'create' && actionId !== 'update'
-  return actionId === 'view' || actionId === 'export'
-}
-
-function getRuleSummaryBadges(rulesJson = {}) {
-  if (!rulesJson || typeof rulesJson !== 'object') return []
-  const badges = []
-  if (rulesJson.cutoff_day_threshold !== undefined && rulesJson.cutoff_day_threshold !== null) {
-    badges.push({
-      key: 'cutoff',
-      label: `Cut-off: ${rulesJson.cutoff_day_threshold} hari`,
-      tone: 'badge-info',
-    })
-  }
-  if (
-    rulesJson.anomaly_variance_bps_threshold !== undefined &&
-    rulesJson.anomaly_variance_bps_threshold !== null
-  ) {
-    const bps = Number(rulesJson.anomaly_variance_bps_threshold)
-    const pct = Number.isFinite(bps) ? `${(bps / 100).toFixed(2)}%` : String(rulesJson.anomaly_variance_bps_threshold)
-    badges.push({
-      key: 'variance',
-      label: `Anomali: ${pct} (${bps} bps)`,
-      tone: 'badge-warning',
-    })
-  }
-  if (rulesJson.duplicate_invoice_checking !== undefined && rulesJson.duplicate_invoice_checking !== null) {
-    const enabled = Boolean(rulesJson.duplicate_invoice_checking)
-    badges.push({
-      key: 'dup',
-      label: `Cek Duplikat: ${enabled ? 'Aktif' : 'Nonaktif'}`,
-      tone: enabled ? 'badge-success' : 'badge-error',
-    })
-  }
-  if (rulesJson.reconciliation_tolerance !== undefined && rulesJson.reconciliation_tolerance !== null) {
-    badges.push({
-      key: 'recon',
-      label: `Toleransi Rekonsiliasi: ${rulesJson.reconciliation_tolerance}`,
-      tone: 'badge-info',
-    })
-  }
-  if (rulesJson.sod_risk_weight !== undefined && rulesJson.sod_risk_weight !== null) {
-    badges.push({
-      key: 'sod',
-      label: `Bobot SoD: ${rulesJson.sod_risk_weight}`,
-      tone: 'badge-warning',
-    })
-  }
-  return badges
-}
 
 const RBAC_STATUS_BADGE = {
   PENDING_APPROVAL: 'badge-warning',
@@ -339,7 +102,6 @@ export default function EnterpriseTab({
   )
   const [notice, setNotice] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
-  const [busyAction, setBusyAction] = useState('')
 
   useEffect(() => {
     if (initialSubTab) {
@@ -361,52 +123,27 @@ export default function EnterpriseTab({
 
   // RBAC Requests state
   const [rbacRequests, setRbacRequests] = useState([])
-  const [members, setMembers] = useState([])
-  const [loadingMembers, setLoadingMembers] = useState(false)
   const [rbacFilterDiv, setRbacFilterDiv] = useState('')
   const [reqDivision, setReqDivision] = useState('ar_billing')
   const [reqTargetUid, setReqTargetUid] = useState('')
   const [reqOldRoleScope, setReqOldRoleScope] = useState('viewer')
   const [reqRoleScope, setReqRoleScope] = useState('maker')
-  const [reqPermissions, setReqPermissions] = useState(() =>
-    getPresetPermissions('ar_billing', 'maker'),
+  const [reqPermissions, setReqPermissions] = useState(
+    'ar_billing:view,ar_billing:create',
   )
   const [reqReason, setReqReason] = useState('')
-  const [showTechnicalPermissions, setShowTechnicalPermissions] = useState(false)
   const [loadingRbac, setLoadingRbac] = useState(false)
 
   // AI Tracer, Rules & Findings state
-  const traceStorageKey = companyId ? `aruna_recent_traces_${companyId}` : ''
-  const ruleArchiveStorageKey = companyId ? `aruna_rule_audit_archive_${companyId}` : ''
   const [tracePeriodId, setTracePeriodId] = useState('')
   const [traceSummary, setTraceSummary] = useState('')
   const [traceItemsText, setTraceItemsText] = useState('')
   const [lastTrace, setLastTrace] = useState(null)
-  const [recentTraces, setRecentTraces] = useState(() => {
-    if (!traceStorageKey) return []
-    try {
-      const saved = JSON.parse(window.localStorage.getItem(traceStorageKey) || '[]')
-      return Array.isArray(saved) ? saved : []
-    } catch {
-      return []
-    }
-  })
   const [findingsTraceId, setFindingsTraceId] = useState('')
   const [aiFindings, setAiFindings] = useState([])
   const [rulesMeta, setRulesMeta] = useState(null)
   const [ruleDivision, setRuleDivision] = useState('ar_billing')
   const [ruleThreshold, setRuleThreshold] = useState('2')
-  const [detailRule, setDetailRule] = useState(null)
-  const [editingRuleState, setEditingRuleState] = useState(null)
-  const [ruleAuditArchive, setRuleAuditArchive] = useState(() => {
-    if (!ruleArchiveStorageKey) return {}
-    try {
-      const saved = JSON.parse(window.localStorage.getItem(ruleArchiveStorageKey) || '{}')
-      return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
-    } catch {
-      return {}
-    }
-  })
   const [runningTrace, setRunningTrace] = useState(false)
 
   // Checklists & Roll-Forward
@@ -414,10 +151,9 @@ export default function EnterpriseTab({
   const [targetPeriodId, setTargetPeriodId] = useState('')
   const [checklists, setChecklists] = useState([])
   const [chkDivision, setChkDivision] = useState('accounting_gl')
-  const [chkModule, setChkModule] = useState(() => getDefaultModuleKey('accounting_gl'))
+  const [chkModule, setChkModule] = useState('general_ledger')
   const [chkStatus, setChkStatus] = useState('READY')
   const [chkNotes, setChkNotes] = useState('')
-  const [showTechnicalModuleCodes, setShowTechnicalModuleCodes] = useState(false)
 
   // Executive Dashboard
   const [execPeriodId, setExecPeriodId] = useState('')
@@ -453,63 +189,19 @@ export default function EnterpriseTab({
     [idToken, isExecutive],
   )
 
-  const loadMembers = useCallback(async () => {
-    if (!idToken || !isAdmin) return
-    setLoadingMembers(true)
-    const res = await listMembers({ idToken, status: 'active' })
-    setLoadingMembers(false)
-    if (res.ok && Array.isArray(res.data)) {
-      setMembers(res.data)
-    }
-  }, [idToken, isAdmin])
-
-  const memberOptions = useMemo(() => {
-    const items = members.map((m) => ({
-      value: m.firebase_uid || m.uid || '',
-      label: `${m.display_name || m.email || m.user_code || 'Anggota'} — ${m.email || m.user_code || ''}`.replace(/ — $/, ''),
-      sublabel: `Peran: ${displayLabel(m.role || 'staff')}${m.user_code ? ` · Kode: ${m.user_code}` : ''}`,
-      badge: displayLabel(m.role || 'staff'),
-      keywords: `${m.display_name || ''} ${m.email || ''} ${m.user_code || ''} ${m.role || ''}`,
-    })).filter((opt) => Boolean(opt.value))
-    if (items.length === 0 && session?.user?.uid) {
-      return [
-        {
-          value: session.user.uid,
-          label: `${session.profile?.display_name || session.user.displayName || session.user.email || 'Akun Saya'}`,
-          sublabel: session.user.email || '',
-          badge: displayLabel(role),
-        },
-      ]
-    }
-    return items
-  }, [members, role, session])
-
-  const traceOptions = useMemo(
-    () =>
-      recentTraces.map((t) => ({
-        value: t.id,
-        label: t.summary || `AI Trace (${t.trace_depth || 'standar'})`,
-        sublabel: t.created_at ? formatDateID(t.created_at) : 'Sesi saat ini',
-        badge: displayLabel(t.status || 'completed'),
-        keywords: `${t.summary || ''} ${t.status || ''} ${t.id || ''}`,
-      })),
-    [recentTraces],
-  )
-
   useEffect(() => {
     const id = window.setTimeout(() => {
       void loadRules()
       void loadRbacRequests(rbacFilterDiv)
-      void loadMembers()
     }, 0)
     return () => window.clearTimeout(id)
-  }, [loadRules, loadRbacRequests, loadMembers, rbacFilterDiv])
+  }, [loadRules, loadRbacRequests, rbacFilterDiv])
 
   async function handleSwitchMode(e) {
     e.preventDefault()
     clearFeedback()
     if (!companyId) {
-      setErrorMsg('Data perusahaan belum tersedia pada sesi ini. Silakan masuk ulang.')
+      setErrorMsg('company_id belum tersedia pada sesi.')
       return
     }
     setSavingMode(true)
@@ -540,184 +232,13 @@ export default function EnterpriseTab({
     void loadRules()
   }
 
-  function handleDivisionChange(nextDiv) {
-    setReqDivision(nextDiv)
-    setReqPermissions(getPresetPermissions(nextDiv, reqRoleScope))
-  }
-
-  function handleRoleScopeChange(nextScope) {
-    setReqRoleScope(nextScope)
-    setReqPermissions(getPresetPermissions(reqDivision, nextScope))
-  }
-
-  function togglePermissionAction(actionId) {
-    if (!isActionAllowedForRole(actionId, reqRoleScope)) return
-    const perm = `${reqDivision}:${actionId}`
-    setReqPermissions((prev) => {
-      const cleaned = prev.filter((p) => p.startsWith(`${reqDivision}:`))
-      return cleaned.includes(perm)
-        ? cleaned.filter((p) => p !== perm)
-        : [...cleaned, perm]
-    })
-  }
-
-  function handleSelectRuleForEdit(rule) {
-    if (!rule?.division) return
-    setRuleDivision(rule.division)
-    const threshold = rule.rules_json?.cutoff_day_threshold
-    setRuleThreshold(threshold !== undefined && threshold !== null ? String(threshold) : '2')
-  }
-
-  function handleOpenRuleQuestionnaire(rule) {
-    if (!rule?.division) return
-    handleSelectRuleForEdit(rule)
-    const archivedJson = ruleAuditArchive[rule.division]?.rules_json
-    const baseJson =
-      rule.rules_json && typeof rule.rules_json === 'object'
-        ? rule.rules_json
-        : archivedJson && typeof archivedJson === 'object'
-          ? archivedJson
-          : {}
-    setEditingRuleState({
-      rule,
-      existingJson: baseJson,
-      draft: createRuleQuestionnaireDraft({ ...rule, rules_json: baseJson }, rule.division),
-      error: '',
-    })
-  }
-
-  function handleCloseRuleQuestionnaire() {
-    if (busyAction === 'rule-questionnaire-save') return
-    setEditingRuleState(null)
-  }
-
-  function updateQuestionnaireDraft(field, value) {
-    setEditingRuleState((prev) =>
-      prev
-        ? {
-            ...prev,
-            draft: { ...prev.draft, [field]: value },
-            error: '',
-          }
-        : prev,
-    )
-  }
-
-  async function handleConfirmRuleQuestionnaire(e) {
-    e.preventDefault()
-    if (!editingRuleState || busyAction) return
-    clearFeedback()
-
-    const { draft, existingJson } = editingRuleState
-    const reason = String(draft.change_reason || '').trim()
-    if (!reason) {
-      setEditingRuleState((prev) =>
-        prev ? { ...prev, error: 'Alasan/justifikasi perubahan wajib diisi.' } : prev,
-      )
-      return
-    }
-
-    const cutoffVal = Number(draft.cutoff_day_threshold)
-    if (!Number.isFinite(cutoffVal) || cutoffVal < 0 || cutoffVal > 30) {
-      setEditingRuleState((prev) =>
-        prev ? { ...prev, error: 'Target cut-off hari tutup buku harus antara 0 hingga 30 hari.' } : prev,
-      )
-      return
-    }
-
-    const varianceVal = Number(draft.anomaly_variance_bps_threshold)
-    if (!Number.isFinite(varianceVal) || varianceVal < 0 || varianceVal > 10000) {
-      setEditingRuleState((prev) =>
-        prev
-          ? { ...prev, error: 'Toleransi anomali/varians harus antara 0 hingga 10000 bps (0% - 100%).' }
-          : prev,
-      )
-      return
-    }
-
-    const sodVal = Number(draft.sod_risk_weight)
-    if (!Number.isFinite(sodVal) || sodVal < 0) {
-      setEditingRuleState((prev) =>
-        prev ? { ...prev, error: 'Bobot risiko SoD harus berupa angka non-negatif.' } : prev,
-      )
-      return
-    }
-
-    const actorLabel =
-      session?.profile?.display_name || session?.user?.email || session?.user?.uid || 'admin'
-    const finalRulesJson = buildRuleJsonFromQuestionnaire(existingJson, draft, actorLabel)
-
-    setBusyAction('rule-questionnaire-save')
-    const res = await updateAITraceRules({
-      idToken,
-      division: draft.division,
-      rulesJson: finalRulesJson,
-    })
-    setBusyAction('')
-
-    if (!res.ok) {
-      setEditingRuleState((prev) =>
-        prev ? { ...prev, error: formatApiError(res) } : prev,
-      )
-      return
-    }
-
-    const archivedEntry = {
-      rules_json: finalRulesJson,
-      updated_by: actorLabel,
-      archived_at: new Date().toISOString(),
-      reason,
-    }
-    setRuleAuditArchive((prev) => {
-      const next = { ...prev, [draft.division]: archivedEntry }
-      if (ruleArchiveStorageKey) {
-        try {
-          window.localStorage.setItem(ruleArchiveStorageKey, JSON.stringify(next))
-        } catch {
-          // Abaikan error localStorage.
-        }
-      }
-      return next
-    })
-
-    // Sinkronkan form di atasnya & state daftar aturan lokal
-    setRuleDivision(draft.division)
-    setRuleThreshold(String(finalRulesJson.cutoff_day_threshold))
-    setRulesMeta((prev) => {
-      if (!prev || !Array.isArray(prev.rules)) return prev
-      const nextRules = prev.rules.map((r) =>
-        r.division === draft.division
-          ? { ...r, rules_json: finalRulesJson, updated_by: actorLabel }
-          : r,
-      )
-      return { ...prev, rules: nextRules }
-    })
-
-    setEditingRuleState(null)
-    setNotice(
-      `Aturan AI divisi ${getDivisionLabel(draft.division)} diterapkan melalui kuesioner audit & disinkronkan.`,
-    )
-    void loadRules()
-  }
-
   async function handleSubmitRbac(e) {
     e.preventDefault()
     clearFeedback()
-    if (!reqTargetUid.trim()) {
-      setErrorMsg('Pilih anggota target terlebih dahulu.')
-      return
-    }
-    const validPerms = reqPermissions.filter((p) => {
-      if (!p.startsWith(`${reqDivision}:`)) return false
-      const action = p.split(':')[1] || ''
-      return isActionAllowedForRole(action, reqRoleScope)
-    })
-    if (validPerms.length === 0) {
-      setErrorMsg('Pilih minimal 1 permission yang sesuai divisi dan role scope.')
-      return
-    }
-    if (busyAction) return
-    setBusyAction('rbac-submit')
+    const perms = reqPermissions
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
     const res = await submitRBACRequest({
       idToken,
       payload: {
@@ -725,11 +246,10 @@ export default function EnterpriseTab({
         target_uid: reqTargetUid.trim(),
         old_role_scope: reqOldRoleScope,
         new_role_scope: reqRoleScope,
-        new_permissions: validPerms,
+        new_permissions: perms,
         reason: reqReason.trim(),
       },
     })
-    setBusyAction('')
     if (!res.ok) {
       setErrorMsg(formatApiError(res))
       return
@@ -741,7 +261,6 @@ export default function EnterpriseTab({
   }
 
   async function handleReviewRbac(id, approve) {
-    if (busyAction) return
     clearFeedback()
     const note =
       window.prompt(
@@ -750,11 +269,9 @@ export default function EnterpriseTab({
           : 'Alasan penolakan (opsional):',
         approve ? 'Disetujui Admin' : 'Ditolak Admin',
       ) ?? ''
-    setBusyAction(`rbac-review-${id}`)
     const res = approve
       ? await approveRBACRequest({ idToken, id, note })
       : await rejectRBACRequest({ idToken, id, note })
-    setBusyAction('')
     if (!res.ok) {
       setErrorMsg(formatApiError(res))
       return
@@ -782,7 +299,7 @@ export default function EnterpriseTab({
     e.preventDefault()
     clearFeedback()
     if (!tracePeriodId.trim()) {
-      setErrorMsg('Pilih periode fiskal terlebih dahulu.')
+      setErrorMsg('period_id wajib diisi.')
       return
     }
     const items = traceItemsText
@@ -806,41 +323,20 @@ export default function EnterpriseTab({
     setAiFindings(Array.isArray(res.data?.findings) ? res.data.findings : [])
     if (trace?.id) {
       setFindingsTraceId(trace.id)
-      setRecentTraces((prev) => {
-        const entry = {
-          id: trace.id,
-          summary: traceSummary || 'Pemeriksaan AI Manual',
-          trace_depth: trace.trace_depth || '',
-          status: trace.status || 'completed',
-          created_at: trace.created_at || new Date().toISOString(),
-        }
-        const next = [entry, ...prev.filter((item) => item.id !== trace.id)].slice(0, 20)
-        if (traceStorageKey) {
-          try {
-            window.localStorage.setItem(traceStorageKey, JSON.stringify(next))
-          } catch {
-            // Abaikan error localStorage.
-          }
-        }
-        return next
-      })
     }
     setNotice(`AI Trace selesai (depth: ${trace?.trace_depth || '-'}).`)
   }
 
   async function handleReviewFinding(findingId, decision) {
-    if (busyAction) return
     clearFeedback()
     const note =
       window.prompt(`Catatan review untuk keputusan ${decision}:`, '') ?? ''
-    setBusyAction(`finding-${findingId}`)
     const res = await reviewAIFinding({
       idToken,
       findingId,
       decision,
       note,
     })
-    setBusyAction('')
     if (!res.ok) {
       setErrorMsg(formatApiError(res))
       return
@@ -851,22 +347,12 @@ export default function EnterpriseTab({
 
   async function handleSaveRule(e) {
     e.preventDefault()
-    if (busyAction) return
     clearFeedback()
-    const existingRule = (rulesMeta?.rules || []).find((r) => r.division === ruleDivision)
-    const mergedRules = {
-      ...(existingRule?.rules_json && typeof existingRule.rules_json === 'object'
-        ? existingRule.rules_json
-        : {}),
-      cutoff_day_threshold: Number(ruleThreshold) || 0,
-    }
-    setBusyAction('rule-save')
     const res = await updateAITraceRules({
       idToken,
       division: ruleDivision,
-      rulesJson: mergedRules,
+      rulesJson: { cutoff_day_threshold: Number(ruleThreshold) || 2 },
     })
-    setBusyAction('')
     if (!res.ok) {
       setErrorMsg(formatApiError(res))
       return
@@ -878,7 +364,7 @@ export default function EnterpriseTab({
   async function handleLoadChecklists() {
     clearFeedback()
     if (!checklistPeriodId.trim()) {
-      setErrorMsg('Pilih periode fiskal terlebih dahulu untuk memuat checklist.')
+      setErrorMsg('period_id wajib diisi untuk memuat checklist.')
       return
     }
     const res = await listPeriodChecklists({
@@ -894,13 +380,11 @@ export default function EnterpriseTab({
 
   async function handleUpdateChecklist(e) {
     e.preventDefault()
-    if (busyAction) return
     clearFeedback()
     if (!checklistPeriodId.trim()) {
-      setErrorMsg('Pilih periode fiskal terlebih dahulu.')
+      setErrorMsg('period_id wajib diisi.')
       return
     }
-    setBusyAction('chk-update')
     const res = await updatePeriodChecklist({
       idToken,
       periodId: checklistPeriodId.trim(),
@@ -911,7 +395,6 @@ export default function EnterpriseTab({
         notes: chkNotes.trim(),
       },
     })
-    setBusyAction('')
     if (!res.ok) {
       setErrorMsg(formatApiError(res))
       return
@@ -922,19 +405,16 @@ export default function EnterpriseTab({
   }
 
   async function handleRollForward() {
-    if (busyAction) return
     clearFeedback()
     if (!checklistPeriodId.trim() || !targetPeriodId.trim()) {
-      setErrorMsg('Pilih periode sumber dan periode tujuan terlebih dahulu.')
+      setErrorMsg('period_id sumber dan target wajib diisi.')
       return
     }
-    setBusyAction('roll-forward')
     const res = await rollForwardPeriod({
       idToken,
       periodId: checklistPeriodId.trim(),
       targetPeriodId: targetPeriodId.trim(),
     })
-    setBusyAction('')
     if (!res.ok) {
       setErrorMsg(formatApiError(res))
       return
@@ -946,7 +426,7 @@ export default function EnterpriseTab({
     e.preventDefault()
     clearFeedback()
     if (!execPeriodId.trim()) {
-      setErrorMsg('Pilih periode fiskal terlebih dahulu.')
+      setErrorMsg('period_id wajib diisi.')
       return
     }
     setLoadingExec(true)
@@ -969,23 +449,6 @@ export default function EnterpriseTab({
   const isEnterpriseMode = activeOperatingMode === 'enterprise'
   const metrics = execSnapshot?.metrics_json || null
   const activeRules = Array.isArray(rulesMeta?.rules) ? rulesMeta.rules : []
-  const questionnaireActorLabel =
-    session?.profile?.display_name || session?.user?.email || session?.user?.uid || 'admin'
-  const questionnairePreviewJson = editingRuleState
-    ? buildRuleJsonFromQuestionnaire(
-        editingRuleState.existingJson,
-        editingRuleState.draft,
-        questionnaireActorLabel,
-      )
-    : null
-  const detailRuleJson = detailRule
-    ? detailRule.rules_json && typeof detailRule.rules_json === 'object'
-      ? detailRule.rules_json
-      : ruleAuditArchive[detailRule.division]?.rules_json || {}
-    : {}
-  const detailRuleAuditMeta =
-    detailRuleJson?.audit_questionnaire ||
-    (detailRule ? ruleAuditArchive[detailRule.division] : null)
 
   return (
     <>
@@ -1158,7 +621,7 @@ export default function EnterpriseTab({
                     id="rbac-div"
                     className="dash-select"
                     value={reqDivision}
-                    onChange={(e) => handleDivisionChange(e.target.value)}
+                    onChange={(e) => setReqDivision(e.target.value)}
                   >
                     {ENTERPRISE_DIVISIONS.map((d) => (
                       <option key={d.value} value={d.value}>
@@ -1167,18 +630,18 @@ export default function EnterpriseTab({
                     ))}
                   </select>
                 </div>
-                <SearchableSelect
-                  id="rbac-target"
-                  label="Anggota Target"
-                  value={reqTargetUid}
-                  onChange={(val) => setReqTargetUid(val)}
-                  options={memberOptions}
-                  loading={loadingMembers}
-                  required
-                  placeholder="Pilih anggota berdasarkan nama/email..."
-                  searchPlaceholder="Cari nama, email, atau kode anggota..."
-                  emptyText="Belum ada anggota aktif yang dapat dipilih."
-                />
+                <div className="field-group">
+                  <label htmlFor="rbac-target">Target UID</label>
+                  <input
+                    id="rbac-target"
+                    type="text"
+                    className="dash-input"
+                    value={reqTargetUid}
+                    onChange={(e) => setReqTargetUid(e.target.value)}
+                    placeholder="firebase_uid target"
+                    required
+                  />
+                </div>
                 <div className="field-group">
                   <label htmlFor="rbac-old-scope">Scope Saat Ini</label>
                   <select
@@ -1194,19 +657,29 @@ export default function EnterpriseTab({
                 </div>
               </div>
 
-              <div className="dash-form-row">
+              <div className="dash-form-row-3">
                 <div className="field-group">
                   <label htmlFor="rbac-new-scope">Role Scope Baru</label>
                   <select
                     id="rbac-new-scope"
                     className="dash-select"
                     value={reqRoleScope}
-                    onChange={(e) => handleRoleScopeChange(e.target.value)}
+                    onChange={(e) => setReqRoleScope(e.target.value)}
                   >
                     <option value="maker">maker</option>
                     <option value="checker">checker</option>
                     <option value="viewer">viewer</option>
                   </select>
+                </div>
+                <div className="field-group">
+                  <label htmlFor="rbac-perms">Permissions (pisahkan koma)</label>
+                  <input
+                    id="rbac-perms"
+                    type="text"
+                    className="dash-input"
+                    value={reqPermissions}
+                    onChange={(e) => setReqPermissions(e.target.value)}
+                  />
                 </div>
                 <div className="field-group">
                   <label htmlFor="rbac-reason">Alasan</label>
@@ -1221,122 +694,9 @@ export default function EnterpriseTab({
                 </div>
               </div>
 
-              <div className="field-group">
-                <div className="field-label-row" style={{ flexWrap: 'wrap', gap: 8 }}>
-                  <span className="field-label">
-                    Preset Permissions ({getDivisionLabel(reqDivision)} · {displayLabel(reqRoleScope)})
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                    <label
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        fontSize: 12,
-                        color: 'var(--text-secondary)',
-                        cursor: 'pointer',
-                        userSelect: 'none',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={showTechnicalPermissions}
-                        onChange={(e) => setShowTechnicalPermissions(e.target.checked)}
-                      />
-                      <span>Tampilkan kode teknis</span>
-                    </label>
-                    <button
-                      type="button"
-                      className="text-link-button"
-                      onClick={() =>
-                        setReqPermissions(getPresetPermissions(reqDivision, reqRoleScope))
-                      }
-                    >
-                      Reset ke Default
-                    </button>
-                  </div>
-                </div>
-                <div className="scope-grid" style={{ marginTop: 4 }}>
-                  {PERMISSION_ACTIONS.map((act) => {
-                    const perm = `${reqDivision}:${act.id}`
-                    const allowed = isActionAllowedForRole(act.id, reqRoleScope)
-                    const checked = reqPermissions.includes(perm) && allowed
-                    return (
-                      <label
-                        key={act.id}
-                        className="scope-chip"
-                        title={
-                          allowed
-                            ? act.desc
-                            : `Dinonaktifkan untuk mematuhi Segregation of Duties (SoD) pada role ${reqRoleScope}.`
-                        }
-                        style={
-                          !allowed
-                            ? { opacity: 0.45, cursor: 'not-allowed' }
-                            : undefined
-                        }
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={!allowed}
-                          onChange={() => togglePermissionAction(act.id)}
-                        />
-                        <span>
-                          {formatPermissionLabel(perm, { showTechnical: false })}
-                          {showTechnicalPermissions && (
-                            <>
-                              {' '}
-                              <code style={{ fontSize: 11 }}>{perm}</code>
-                            </>
-                          )}
-                        </span>
-                      </label>
-                    )
-                  })}
-                </div>
-                <div
-                  style={{
-                    marginTop: 8,
-                    padding: '8px 10px',
-                    borderRadius: 10,
-                    backgroundColor: '#f8fafc',
-                    border: '1px solid #e2e8f0',
-                    fontSize: 12,
-                    color: 'var(--text-secondary)',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    gap: 6,
-                  }}
-                >
-                  <span style={{ fontWeight: 600 }}>Preview:</span>
-                  {reqPermissions.length > 0 ? (
-                    reqPermissions.map((p) =>
-                      showTechnicalPermissions ? (
-                        <code key={p} className="mono-chip" style={{ fontSize: 11.5 }}>
-                          {p}
-                        </code>
-                      ) : (
-                        <span
-                          key={p}
-                          className="status-badge badge-info"
-                          style={{ marginTop: 0, fontSize: 11.5 }}
-                          title={p}
-                        >
-                          {formatPermissionLabel(p, { showTechnical: false })}
-                        </span>
-                      ),
-                    )
-                  ) : (
-                    <span style={{ color: '#b91c1c' }}>Belum ada permission dipilih.</span>
-                  )}
-                </div>
-              </div>
-
               <div className="table-actions">
-                <button type="submit" className="btn btn-primary btn-sm" disabled={busyAction === 'rbac-submit'}>
-                  {busyAction === 'rbac-submit' ? 'Mengajukan...' : 'Ajukan Perubahan Role'}
+                <button type="submit" className="btn btn-primary btn-sm">
+                  Ajukan Perubahan Role
                 </button>
               </div>
             </form>
@@ -1347,26 +707,7 @@ export default function EnterpriseTab({
               <div>
                 <h2 className="dash-card-title">Daftar Permintaan Perubahan Role</h2>
               </div>
-              <div className="table-actions" style={{ flexWrap: 'wrap' }}>
-                <label
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    fontSize: 12,
-                    color: 'var(--text-secondary)',
-                    cursor: 'pointer',
-                    userSelect: 'none',
-                    marginRight: 4,
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={showTechnicalPermissions}
-                    onChange={(e) => setShowTechnicalPermissions(e.target.checked)}
-                  />
-                  <span>Tampilkan kode teknis</span>
-                </label>
+              <div className="table-actions">
                 <select
                   className="dash-select"
                   style={{ width: 'auto', minWidth: 160 }}
@@ -1426,32 +767,7 @@ export default function EnterpriseTab({
                           {r.old_role_scope || '-'} &rarr; <strong>{r.new_role_scope}</strong>
                         </td>
                         <td style={{ fontSize: 12 }}>
-                          {(r.new_permissions || []).length > 0 ? (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                              {r.new_permissions.map((p) =>
-                                showTechnicalPermissions ? (
-                                  <code
-                                    key={p}
-                                    className="mono-chip"
-                                    style={{ fontSize: 11 }}
-                                  >
-                                    {p}
-                                  </code>
-                                ) : (
-                                  <span
-                                    key={p}
-                                    className="status-badge badge-info"
-                                    style={{ marginTop: 0, fontSize: 11 }}
-                                    title={p}
-                                  >
-                                    {formatPermissionLabel(p, { showTechnical: false })}
-                                  </span>
-                                ),
-                              )}
-                            </div>
-                          ) : (
-                            '-'
-                          )}
+                          {(r.new_permissions || []).join(', ') || '-'}
                         </td>
                         <td>
                           <span
@@ -1475,7 +791,6 @@ export default function EnterpriseTab({
                               <button
                                 type="button"
                                 className="btn btn-success btn-sm"
-                                disabled={busyAction === `rbac-review-${r.id}`}
                                 onClick={() => void handleReviewRbac(r.id, true)}
                               >
                                 Approve
@@ -1483,7 +798,6 @@ export default function EnterpriseTab({
                               <button
                                 type="button"
                                 className="btn btn-danger btn-sm"
-                                disabled={busyAction === `rbac-review-${r.id}`}
                                 onClick={() => void handleReviewRbac(r.id, false)}
                               >
                                 Reject
@@ -1547,14 +861,14 @@ export default function EnterpriseTab({
                   />
                 </div>
                 <div className="field-group">
-                  <label htmlFor="trace-items">Referensi Transaksi (opsional, koma)</label>
+                  <label htmlFor="trace-items">Item Hash (opsional, koma)</label>
                   <input
                     id="trace-items"
                     type="text"
                     className="dash-input"
                     value={traceItemsText}
                     onChange={(e) => setTraceItemsText(e.target.value)}
-                    placeholder="Contoh: JV-2026-001, INV-2026-002"
+                    placeholder="jurnal:1,jurnal:2"
                   />
                 </div>
               </div>
@@ -1605,25 +919,18 @@ export default function EnterpriseTab({
                 </p>
               </div>
               <div className="dash-inline-form">
-                <div style={{ minWidth: 260 }}>
-                  <SearchableSelect
-                    id="trace-findings-select"
-                    value={findingsTraceId}
-                    onChange={(val) => {
-                      setFindingsTraceId(val)
-                      if (val) void handleLoadFindings(val)
-                    }}
-                    options={traceOptions}
-                    placeholder="Pilih riwayat pemeriksaan AI..."
-                    searchPlaceholder="Cari ringkasan atau tanggal..."
-                    emptyText="Jalankan AI Trace terlebih dahulu."
-                  />
-                </div>
+                <input
+                  type="text"
+                  className="dash-input"
+                  value={findingsTraceId}
+                  onChange={(e) => setFindingsTraceId(e.target.value)}
+                  placeholder="Trace ID..."
+                  style={{ minWidth: 220 }}
+                />
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
                   onClick={() => void handleLoadFindings(findingsTraceId)}
-                  disabled={!findingsTraceId}
                 >
                   Muat Temuan
                 </button>
@@ -1632,9 +939,7 @@ export default function EnterpriseTab({
 
             {aiFindings.length === 0 ? (
               <div className="empty-state">
-                {findingsTraceId
-                  ? 'Belum ada temuan AI untuk pemeriksaan ini.'
-                  : 'Pilih riwayat pemeriksaan AI atau jalankan AI Trace baru di atas.'}
+                Belum ada temuan AI untuk Trace ID ini.
               </div>
             ) : (
               <div className="table-wrap">
@@ -1680,7 +985,6 @@ export default function EnterpriseTab({
                               <button
                                 type="button"
                                 className="btn btn-success btn-sm"
-                                disabled={busyAction === `finding-${f.id}`}
                                 onClick={() => void handleReviewFinding(f.id, 'APPROVED')}
                               >
                                 Approve
@@ -1688,7 +992,6 @@ export default function EnterpriseTab({
                               <button
                                 type="button"
                                 className="btn btn-warning btn-sm"
-                                disabled={busyAction === `finding-${f.id}`}
                                 onClick={() =>
                                   void handleReviewFinding(f.id, 'NEEDS_REVISION')
                                 }
@@ -1698,7 +1001,6 @@ export default function EnterpriseTab({
                               <button
                                 type="button"
                                 className="btn btn-danger btn-sm"
-                                disabled={busyAction === `finding-${f.id}`}
                                 onClick={() => void handleReviewFinding(f.id, 'REJECTED')}
                               >
                                 Reject
@@ -1759,8 +1061,8 @@ export default function EnterpriseTab({
                 </div>
               </div>
               <div className="table-actions">
-                <button type="submit" className="btn btn-outline btn-sm" disabled={busyAction === 'rule-save'}>
-                  {busyAction === 'rule-save' ? 'Menyimpan...' : 'Simpan Aturan AI'}
+                <button type="submit" className="btn btn-outline btn-sm">
+                  Simpan Aturan AI
                 </button>
               </div>
             </form>
@@ -1771,427 +1073,28 @@ export default function EnterpriseTab({
                   <thead>
                     <tr>
                       <th>Divisi</th>
-                      <th>Ringkasan Aturan</th>
+                      <th>Konfigurasi (JSON)</th>
                       <th>Diperbarui Oleh</th>
-                      <th>Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {activeRules.map((rule, idx) => {
-                      const badges = getRuleSummaryBadges(rule.rules_json)
-                      const isSelected = rule.division === ruleDivision
-                      return (
-                        <tr
-                          key={rule.id || `${rule.division}-${idx}`}
-                          onClick={() => handleSelectRuleForEdit(rule)}
-                          style={{
-                            cursor: 'pointer',
-                            backgroundColor: isSelected ? '#f0f9ff' : undefined,
-                          }}
-                        >
-                          <td>
-                            <strong>{displayLabel(rule.division)}</strong>
-                          </td>
-                          <td>
-                            {badges.length > 0 ? (
-                              <div
-                                style={{
-                                  display: 'flex',
-                                  flexWrap: 'wrap',
-                                  gap: 6,
-                                  maxWidth: 480,
-                                }}
-                              >
-                                {badges.map((b) => (
-                                  <span
-                                    key={b.key}
-                                    className={`status-badge ${b.tone}`}
-                                    style={{ marginTop: 0, whiteSpace: 'normal' }}
-                                  >
-                                    {b.label}
-                                  </span>
-                                ))}
-                              </div>
-                            ) : (
-                              <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-                                Default sistem
-                              </span>
-                            )}
-                          </td>
-                          <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                            {rule.updated_by || '-'}
-                          </td>
-                          <td>
-                            <div className="table-actions">
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  handleOpenRuleQuestionnaire(rule)
-                                }}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  setDetailRule(rule)
-                                }}
-                              >
-                                Detail JSON
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
+                    {activeRules.map((rule, idx) => (
+                      <tr key={rule.id || `${rule.division}-${idx}`}>
+                        <td>
+                          <strong>{displayLabel(rule.division)}</strong>
+                        </td>
+                        <td>
+                          <code className="mono-chip">
+                            {JSON.stringify(rule.rules_json || {})}
+                          </code>
+                        </td>
+                        <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                          {rule.updated_by || '-'}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
-              </div>
-            )}
-
-            {editingRuleState && (
-              <div
-                className="modal-backdrop"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="rule-questionnaire-title"
-                onClick={handleCloseRuleQuestionnaire}
-                style={{
-                  position: 'fixed',
-                  inset: 0,
-                  backgroundColor: 'rgba(15, 23, 42, 0.5)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: 16,
-                  zIndex: 70,
-                }}
-              >
-                <div
-                  className="dash-card"
-                  style={{
-                    width: '100%',
-                    maxWidth: 880,
-                    maxHeight: '90vh',
-                    overflow: 'auto',
-                  }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div className="dash-card-head">
-                    <div>
-                      <h3 id="rule-questionnaire-title" className="dash-card-title">
-                        Kuesioner Aturan AI — {getDivisionLabel(editingRuleState.draft.division)}
-                      </h3>
-                      <p className="dash-card-desc">
-                        Jawab parameter audit di bawah ini. Pratinjau JSON akan otomatis diperbarui
-                        sebelum Anda mengonfirmasi perubahan.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={handleCloseRuleQuestionnaire}
-                      disabled={busyAction === 'rule-questionnaire-save'}
-                    >
-                      Tutup
-                    </button>
-                  </div>
-
-                  {editingRuleState.error && (
-                    <div className="alert alert-error" role="alert" style={{ marginBottom: 12 }}>
-                      {editingRuleState.error}
-                    </div>
-                  )}
-
-                  <form onSubmit={handleConfirmRuleQuestionnaire} className="dash-form">
-                    <div className="grid-2" style={{ gap: 16, alignItems: 'start' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                        <div className="field-group">
-                          <label htmlFor="q-cutoff">
-                            1. Target cut-off hari tutup buku (hari)
-                          </label>
-                          <input
-                            id="q-cutoff"
-                            type="number"
-                            className="dash-input"
-                            min="0"
-                            max="30"
-                            step="1"
-                            value={editingRuleState.draft.cutoff_day_threshold}
-                            onChange={(e) =>
-                              updateQuestionnaireDraft('cutoff_day_threshold', e.target.value)
-                            }
-                            required
-                          />
-                          <small style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
-                            Batas hari setelah akhir periode untuk pelaporan/penutupan divisi (0–30 hari).
-                          </small>
-                        </div>
-
-                        <div className="field-group">
-                          <label htmlFor="q-variance">
-                            2. Toleransi anomali/varians (bps)
-                          </label>
-                          <input
-                            id="q-variance"
-                            type="number"
-                            className="dash-input"
-                            min="0"
-                            max="10000"
-                            step="1"
-                            value={editingRuleState.draft.anomaly_variance_bps_threshold}
-                            onChange={(e) =>
-                              updateQuestionnaireDraft(
-                                'anomaly_variance_bps_threshold',
-                                e.target.value,
-                              )
-                            }
-                            required
-                          />
-                          <small style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
-                            Setara dengan{' '}
-                            <strong>
-                              {bpsToPercent(editingRuleState.draft.anomaly_variance_bps_threshold)}
-                            </strong>{' '}
-                            (100 bps = 1.00%).
-                          </small>
-                        </div>
-
-                        <div className="field-group">
-                          <label htmlFor="q-duplicate">
-                            3. Kebijakan pengecekan duplikat invoice
-                          </label>
-                          <select
-                            id="q-duplicate"
-                            className="dash-select"
-                            value={
-                              editingRuleState.draft.duplicate_invoice_checking ? 'true' : 'false'
-                            }
-                            onChange={(e) =>
-                              updateQuestionnaireDraft(
-                                'duplicate_invoice_checking',
-                                e.target.value === 'true',
-                              )
-                            }
-                          >
-                            <option value="true">Aktif — Wajib cek duplikat invoice</option>
-                            <option value="false">Nonaktif — Pengecekan duplikat dilewati</option>
-                          </select>
-                        </div>
-
-                        <div className="field-group">
-                          <label htmlFor="q-recon">4. Toleransi rekonsiliasi</label>
-                          <input
-                            id="q-recon"
-                            type="text"
-                            className="dash-input"
-                            value={editingRuleState.draft.reconciliation_tolerance}
-                            onChange={(e) =>
-                              updateQuestionnaireDraft('reconciliation_tolerance', e.target.value)
-                            }
-                            placeholder="Contoh: 0.00"
-                            required
-                          />
-                          <small style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
-                            Batas selisih rekonsiliasi yang masih dapat diterima (mis. 0.00 atau 1000.00).
-                          </small>
-                        </div>
-
-                        <div className="field-group">
-                          <label htmlFor="q-sod">5. Bobot risiko SoD</label>
-                          <input
-                            id="q-sod"
-                            type="number"
-                            className="dash-input"
-                            min="0"
-                            step="1"
-                            value={editingRuleState.draft.sod_risk_weight}
-                            onChange={(e) =>
-                              updateQuestionnaireDraft('sod_risk_weight', e.target.value)
-                            }
-                            required
-                          />
-                          <small style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
-                            Skor pembobotan untuk pelanggaran Segregation of Duties (SoD).
-                          </small>
-                        </div>
-
-                        <div className="field-group">
-                          <label htmlFor="q-reason">
-                            6. Alasan / justifikasi perubahan <span style={{ color: '#dc2626' }}>*</span>
-                          </label>
-                          <textarea
-                            id="q-reason"
-                            className="dash-input"
-                            rows={3}
-                            value={editingRuleState.draft.change_reason}
-                            onChange={(e) =>
-                              updateQuestionnaireDraft('change_reason', e.target.value)
-                            }
-                            placeholder="Jelaskan alasan bisnis/audit atas perubahan parameter ini..."
-                            required
-                            style={{ resize: 'vertical', minHeight: 74 }}
-                          />
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                        <div className="field-label-row">
-                          <span className="field-label">Pratinjau JSON Audit (Read-Only)</span>
-                          <span className="status-badge badge-info" style={{ marginTop: 0 }}>
-                            {getDivisionLabel(editingRuleState.draft.division)}
-                          </span>
-                        </div>
-                        <pre
-                          aria-label="Pratinjau JSON audit kuesioner"
-                          style={{
-                            margin: 0,
-                            padding: 14,
-                            borderRadius: 12,
-                            backgroundColor: '#0f172a',
-                            color: '#e2e8f0',
-                            fontSize: 12,
-                            lineHeight: 1.55,
-                            overflowX: 'auto',
-                            maxHeight: 430,
-                          }}
-                        >
-                          {JSON.stringify(questionnairePreviewJson || {}, null, 2)}
-                        </pre>
-                        <div
-                          style={{
-                            fontSize: 12,
-                            color: 'var(--text-secondary)',
-                            padding: '8px 10px',
-                            borderRadius: 10,
-                            backgroundColor: '#f8fafc',
-                            border: '1px solid #e2e8f0',
-                          }}
-                        >
-                          Setelah menekan <strong>ACC / Terapkan Perubahan</strong>, JSON ini akan
-                          disimpan ke aturan AI divisi, diarsipkan di tombol{' '}
-                          <strong>Detail JSON</strong>, dan disinkronkan ke form di atas tabel.
-                        </div>
-                      </div>
-                    </div>
-
-                    <div
-                      className="table-actions"
-                      style={{
-                        marginTop: 12,
-                        paddingTop: 12,
-                        borderTop: '1px solid #e2e8f0',
-                        justifyContent: 'flex-end',
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={handleCloseRuleQuestionnaire}
-                        disabled={busyAction === 'rule-questionnaire-save'}
-                      >
-                        Batal
-                      </button>
-                      <button
-                        type="submit"
-                        className="btn btn-primary btn-sm"
-                        disabled={busyAction === 'rule-questionnaire-save'}
-                      >
-                        {busyAction === 'rule-questionnaire-save'
-                          ? 'Menerapkan...'
-                          : 'ACC / Terapkan Perubahan'}
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              </div>
-            )}
-
-            {detailRule && (
-              <div
-                className="modal-backdrop"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="rule-json-title"
-                onClick={() => setDetailRule(null)}
-                style={{
-                  position: 'fixed',
-                  inset: 0,
-                  backgroundColor: 'rgba(15, 23, 42, 0.45)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: 16,
-                  zIndex: 60,
-                }}
-              >
-                <div
-                  className="dash-card"
-                  style={{ width: '100%', maxWidth: 560, maxHeight: '85vh', overflow: 'auto' }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div className="dash-card-head">
-                    <div>
-                      <h3 id="rule-json-title" className="dash-card-title">
-                        Detail JSON — {getDivisionLabel(detailRule.division)}
-                      </h3>
-                      <p className="dash-card-desc">
-                        Diperbarui oleh {detailRule.updated_by || detailRuleAuditMeta?.confirmed_by || '-'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => setDetailRule(null)}
-                    >
-                      Tutup
-                    </button>
-                  </div>
-                  {detailRuleAuditMeta?.reason && (
-                    <div
-                      style={{
-                        marginBottom: 12,
-                        padding: '10px 12px',
-                        borderRadius: 10,
-                        backgroundColor: '#f0f9ff',
-                        border: '1px solid #bae6fd',
-                        fontSize: 12.5,
-                        color: '#0c4a6e',
-                      }}
-                    >
-                      <div>
-                        <strong>Justifikasi Terakhir:</strong> {detailRuleAuditMeta.reason}
-                      </div>
-                      {(detailRuleAuditMeta.confirmed_at || detailRuleAuditMeta.archived_at) && (
-                        <div style={{ fontSize: 11.5, marginTop: 4, opacity: 0.85 }}>
-                          Dicatat:{' '}
-                          {formatDateID(
-                            detailRuleAuditMeta.confirmed_at || detailRuleAuditMeta.archived_at,
-                            { withTime: true },
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  <pre
-                    style={{
-                      margin: 0,
-                      padding: 14,
-                      borderRadius: 12,
-                      backgroundColor: '#0f172a',
-                      color: '#e2e8f0',
-                      fontSize: 12.5,
-                      lineHeight: 1.5,
-                      overflowX: 'auto',
-                    }}
-                  >
-                    {JSON.stringify(detailRuleJson, null, 2)}
-                  </pre>
-                </div>
               </div>
             )}
           </section>
@@ -2239,11 +1142,7 @@ export default function EnterpriseTab({
                   id="chk-div"
                   className="dash-select"
                   value={chkDivision}
-                  onChange={(e) => {
-                    const nextDiv = e.target.value
-                    setChkDivision(nextDiv)
-                    setChkModule(getDefaultModuleKey(nextDiv))
-                  }}
+                  onChange={(e) => setChkDivision(e.target.value)}
                 >
                   {ENTERPRISE_DIVISIONS.map((d) => (
                     <option key={d.value} value={d.value}>
@@ -2253,47 +1152,14 @@ export default function EnterpriseTab({
                 </select>
               </div>
               <div className="field-group">
-                <div className="field-label-row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                  <label htmlFor="chk-mod" style={{ marginBottom: 0 }}>
-                    Modul / Area Kerja
-                  </label>
-                  <label
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      fontSize: 11.5,
-                      color: 'var(--text-secondary)',
-                      cursor: 'pointer',
-                      userSelect: 'none',
-                      fontWeight: 500,
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={showTechnicalModuleCodes}
-                      onChange={(e) => setShowTechnicalModuleCodes(e.target.checked)}
-                    />
-                    <span>Tampilkan kode modul</span>
-                  </label>
-                </div>
-                <select
+                <label htmlFor="chk-mod">Module Key</label>
+                <input
                   id="chk-mod"
-                  className="dash-select"
+                  type="text"
+                  className="dash-input"
                   value={chkModule}
                   onChange={(e) => setChkModule(e.target.value)}
-                >
-                  {getModulesForDivision(chkDivision).map((m) => (
-                    <option key={m.key} value={m.key}>
-                      {showTechnicalModuleCodes ? `${m.label} (${m.key})` : m.label}
-                    </option>
-                  ))}
-                </select>
-                {showTechnicalModuleCodes && (
-                  <small style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
-                    Kode teknis: <code className="mono-chip" style={{ fontSize: 11 }}>{chkModule}</code>
-                  </small>
-                )}
+                />
               </div>
               <div className="field-group">
                 <label htmlFor="chk-status">Status</label>
@@ -2322,28 +1188,9 @@ export default function EnterpriseTab({
                 placeholder="Keterangan verifikasi atau kendala"
               />
             </div>
-            {!checklistPeriodId.trim() && (
-              <div
-                style={{
-                  fontSize: 12,
-                  color: '#92400e',
-                  backgroundColor: '#fef3c7',
-                  border: '1px solid #fde68a',
-                  borderRadius: 10,
-                  padding: '8px 12px',
-                }}
-                role="status"
-              >
-                Pilih periode fiskal sumber terlebih dahulu di kanan atas untuk memperbarui checklist.
-              </div>
-            )}
             <div className="table-actions">
-              <button
-                type="submit"
-                className="btn btn-primary btn-sm"
-                disabled={!checklistPeriodId.trim() || busyAction === 'chk-update'}
-              >
-                {busyAction === 'chk-update' ? 'Memperbarui...' : 'Update Checklist'}
+              <button type="submit" className="btn btn-primary btn-sm">
+                Update Checklist
               </button>
             </div>
           </form>
@@ -2354,7 +1201,7 @@ export default function EnterpriseTab({
                 <thead>
                   <tr>
                     <th>Divisi</th>
-                    <th>Modul / Area Kerja</th>
+                    <th>Modul</th>
                     <th>Status</th>
                     <th>Catatan</th>
                     <th>Diperbarui</th>
@@ -2364,20 +1211,9 @@ export default function EnterpriseTab({
                   {checklists.map((c) => (
                     <tr key={c.id}>
                       <td>
-                        <strong>{getDivisionLabel(c.division)}</strong>
+                        <strong>{displayLabel(c.division)}</strong>
                       </td>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <span title={c.module_key}>
-                            {getModuleFriendlyLabel(c.module_key, c.division)}
-                          </span>
-                          {showTechnicalModuleCodes && (
-                            <code className="mono-chip" style={{ fontSize: 11 }}>
-                              {c.module_key}
-                            </code>
-                          )}
-                        </div>
-                      </td>
+                      <td>{c.module_key}</td>
                       <td>
                         <span
                           className={`status-badge ${CHECKLIST_STATUS_BADGE[c.status] || 'badge-info'}`}
@@ -2421,10 +1257,9 @@ export default function EnterpriseTab({
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
-                  disabled={busyAction === 'roll-forward'}
                   onClick={() => void handleRollForward()}
                 >
-                  {busyAction === 'roll-forward' ? 'Memproses...' : 'Jalankan Roll-Forward'}
+                  Jalankan Roll-Forward
                 </button>
               </div>
             </div>
