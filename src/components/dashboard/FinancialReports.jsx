@@ -1,5 +1,5 @@
-import AppSelect from '../common/AppSelect'
 import SearchableSelect from '../common/SearchableSelect'
+import ReportCharts from './ReportCharts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   exportFinancialReportCsv,
@@ -9,6 +9,12 @@ import {
 import { formatPeriodOptions } from '../../hooks/useLookupOptions'
 import { formatDateID, formatMinorUnit } from '../../utils/money'
 import { canAccessNavItem, getEffectiveRole } from '../../utils/rbac'
+
+const MODE_LABELS = {
+  lean: 'Lean',
+  growth: 'Growth',
+  enterprise: 'Enterprise',
+}
 
 function formatRatioBPS(bps) {
   if (bps === null || bps === undefined) return '—'
@@ -79,9 +85,14 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
   const role = getEffectiveRole(session)
   const canOpenJournals = canAccessNavItem(session, 'journals', operatingMode)
 
+  const rawMode = String(
+    operatingMode || session?.member?.operating_mode || 'lean',
+  ).toLowerCase()
+  const activeMode =
+    rawMode === 'growth' || rawMode === 'enterprise' ? rawMode : 'lean'
+
   const [periods, setPeriods] = useState([])
   const [selectedPeriodId, setSelectedPeriodId] = useState('')
-  const [selectedMode, setSelectedMode] = useState(operatingMode || 'lean')
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(false)
   const [periodsLoading, setPeriodsLoading] = useState(false)
@@ -91,12 +102,6 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
   const [exportError, setExportError] = useState('')
 
   const periodOptions = useMemo(() => formatPeriodOptions(periods), [periods])
-
-  useEffect(() => {
-    if (operatingMode === 'lean' || operatingMode === 'growth' || operatingMode === 'enterprise') {
-      setSelectedMode(operatingMode)
-    }
-  }, [operatingMode])
 
   const loadPeriods = useCallback(async () => {
     if (!idToken) return
@@ -118,7 +123,7 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
   }, [idToken])
 
   const loadReport = useCallback(
-    async ({ periodId = selectedPeriodId, mode = selectedMode } = {}) => {
+    async ({ periodId = selectedPeriodId, mode = activeMode } = {}) => {
       if (!idToken) return
       setLoading(true)
       setError('')
@@ -139,7 +144,7 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
       }
       setLoading(false)
     },
-    [idToken, selectedPeriodId, selectedMode],
+    [idToken, selectedPeriodId, activeMode],
   )
 
   useEffect(() => {
@@ -148,8 +153,8 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
 
   useEffect(() => {
     if (!idToken) return
-    void loadReport({ periodId: selectedPeriodId, mode: selectedMode })
-  }, [idToken, selectedPeriodId, selectedMode, loadReport])
+    void loadReport({ periodId: selectedPeriodId, mode: activeMode })
+  }, [idToken, selectedPeriodId, activeMode, loadReport])
 
   const canExport = Boolean(
     report ? report.can_export : role === 'admin' || role === 'supervisor' || role === 'executive',
@@ -162,7 +167,7 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
     const res = await exportFinancialReportCsv({
       idToken,
       periodId: selectedPeriodId || report?.period?.id || '',
-      mode: selectedMode,
+      mode: activeMode,
     })
     if (!res.ok) {
       setExportError(res.error || 'Gagal mengunduh file CSV.')
@@ -230,18 +235,16 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
             />
           </div>
 
-          <div className="finance-field">
-            <label htmlFor="report-mode">Mode Laporan</label>
-            <AppSelect
-              id="report-mode"
-              value={selectedMode}
-              onChange={(e) => setSelectedMode(e.target.value)}
-              aria-label="Pilih mode operasi laporan"
+          <div className="finance-field finance-field-mode">
+            <span>Mode Aktif</span>
+            <div
+              className={`finance-mode-badge is-${activeMode}`}
+              role="status"
+              aria-label={`Mode aktif perusahaan: ${MODE_LABELS[activeMode]}`}
             >
-              <option value="lean">Lean</option>
-              <option value="growth">Growth</option>
-              <option value="enterprise">Enterprise</option>
-            </AppSelect>
+              <span className="finance-mode-dot" aria-hidden="true" />
+              <span>{MODE_LABELS[activeMode]}</span>
+            </div>
           </div>
         </div>
 
@@ -249,7 +252,7 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
           <button
             type="button"
             className="finance-btn-secondary"
-            onClick={() => void loadReport({ periodId: selectedPeriodId, mode: selectedMode })}
+            onClick={() => void loadReport({ periodId: selectedPeriodId, mode: activeMode })}
             disabled={loading}
           >
             {loading ? 'Memuat...' : 'Segarkan'}
@@ -304,7 +307,7 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
           <button
             type="button"
             className="finance-button"
-            onClick={() => void loadReport({ periodId: selectedPeriodId, mode: selectedMode })}
+            onClick={() => void loadReport({ periodId: selectedPeriodId, mode: activeMode })}
           >
             Coba Lagi
           </button>
@@ -325,10 +328,12 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
 
       {!error && report && report.period_found && (
         <>
-          {!report.has_data && (
+          {!(report.has_posted_journals ?? (summary?.posted_journals > 0)) && (
             <div className="finance-banner" role="status">
               {report.message ||
-                'Belum ada jurnal yang disetujui & diposting pada periode ini. Angka Rp 0,00 ditampilkan setelah pengecekan data selesai.'}
+                ((report.journal_count ?? queue?.total ?? 0) > 0
+                  ? `Belum ada jurnal berstatus approved_posted pada periode ${report.period?.name || '-'} (ditemukan ${report.journal_count ?? queue?.total ?? 0} jurnal masih dalam antrean review/draft). Nilai Rp 0,00 ditampilkan karena belum ada jurnal resmi yang diposting.`
+                  : `Belum ada jurnal yang tercatat pada periode ${report.period?.name || '-'}.`)}
             </div>
           )}
 
@@ -362,6 +367,16 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
               </span>
             </article>
           </div>
+
+          <ReportCharts
+            periodName={report.period?.name || '-'}
+            hasPostedJournals={Boolean(report.has_posted_journals ?? (summary?.posted_journals > 0))}
+            queueItems={queueItems}
+            queueTotal={report.journal_count ?? queue?.total ?? 0}
+            income={income}
+            balance={balance}
+            cashflow={cashflow}
+          />
 
           <section className="finance-panel">
             <div className="finance-panel-head">
