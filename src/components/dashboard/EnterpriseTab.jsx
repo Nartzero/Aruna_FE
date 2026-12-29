@@ -324,7 +324,7 @@ export default function EnterpriseTab({
   const isExecutive = role === 'executive'
   const companyId = session?.companyId || session?.member?.company_id || ''
 
-  const { periods, loadingLookups } = useLookupOptions(idToken, { needPeriods: true })
+  const { periods, periodsError, loadingLookups, reloadLookups } = useLookupOptions(idToken, { needPeriods: true })
   const periodOptions = useMemo(() => formatPeriodOptions(periods), [periods])
   const openPeriodOptions = useMemo(
     () => formatPeriodOptions(periods.filter((p) => p.status === 'open')),
@@ -1531,6 +1531,8 @@ export default function EnterpriseTab({
                   onChange={(val) => setTracePeriodId(val)}
                   options={periodOptions}
                   loading={loadingLookups}
+                  error={periodsError}
+                  onRetry={reloadLookups}
                   required
                   placeholder="Pilih Periode Fiskal..."
                   emptyText="Belum ada periode fiskal."
@@ -2216,6 +2218,8 @@ export default function EnterpriseTab({
                   onChange={(val) => setChecklistPeriodId(val)}
                   options={periodOptions}
                   loading={loadingLookups}
+                  error={periodsError}
+                  onRetry={reloadLookups}
                   placeholder="Pilih Periode Sumber..."
                   emptyText="Belum ada periode fiskal."
                   showCopyUuid={isAdmin}
@@ -2414,6 +2418,8 @@ export default function EnterpriseTab({
                 onChange={(val) => setTargetPeriodId(val)}
                 options={openPeriodOptions}
                 loading={loadingLookups}
+                error={periodsError}
+                onRetry={reloadLookups}
                 placeholder="Pilih Periode Target (Open)..."
                 emptyText="Belum ada periode open."
                 showCopyUuid={isAdmin}
@@ -2451,6 +2457,8 @@ export default function EnterpriseTab({
                     onChange={(val) => setExecPeriodId(val)}
                     options={lockedPeriodOptions}
                     loading={loadingLookups}
+                    error={periodsError}
+                    onRetry={reloadLookups}
                     required
                     placeholder="Pilih Periode Terkunci..."
                     emptyText="Belum ada periode fiskal."

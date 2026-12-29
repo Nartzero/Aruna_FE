@@ -12,7 +12,7 @@ import { isValidUuid } from '../../utils/uuid'
 import SearchableSelect from '../common/SearchableSelect'
 
 export default function CashflowForecastTab({ idToken }) {
-  const { periods, loadingLookups } = useLookupOptions(idToken, { needPeriods: true })
+  const { periods, periodsError, loadingLookups, reloadLookups } = useLookupOptions(idToken, { needPeriods: true })
   const periodOptions = useMemo(() => formatPeriodOptions(periods), [periods])
 
   const [periodId, setPeriodId] = useState('')
@@ -58,6 +58,8 @@ export default function CashflowForecastTab({ idToken }) {
               onChange={(val) => setPeriodId(val)}
               options={periodOptions}
               loading={loadingLookups}
+              error={periodsError}
+              onRetry={reloadLookups}
               required
               placeholder="Pilih Periode Fiskal..."
               emptyText="Belum ada periode fiskal."

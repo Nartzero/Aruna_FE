@@ -153,6 +153,7 @@ export default function JournalsTab({ idToken, session }) {
   const {
     periods,
     accounts,
+    periodsError,
     loadingLookups,
     reloadLookups,
   } = useLookupOptions(idToken, {
@@ -833,7 +834,8 @@ export default function JournalsTab({ idToken, session }) {
                 loading={loadingLookups}
                 required
                 placeholder="Pilih Periode (Open)..."
-                error={fieldErrors.period_id}
+                error={fieldErrors.period_id || periodsError}
+                onRetry={reloadLookups}
                 emptyText="Belum ada periode fiskal open."
                 emptyActionLabel={isAdmin ? '+ Buat Periode' : ''}
                 onEmptyAction={isAdmin ? () => setQuickModal('period') : undefined}

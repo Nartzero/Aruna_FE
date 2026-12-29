@@ -18,6 +18,8 @@ export default function SearchableSelect({
   emptyText = 'Belum ada data tersedia.',
   emptyActionLabel = '',
   onEmptyAction,
+  onRetry,
+  retryLabel = 'Coba lagi',
   showCopyUuid = false,
   disabled = false,
   allowClear = true,
@@ -111,9 +113,11 @@ export default function SearchableSelect({
     ? 'Memuat data...'
     : selected
       ? selected.label
-      : options.length === 0
-        ? emptyText
-        : placeholder
+      : error && options.length === 0
+        ? 'Gagal memuat data'
+        : options.length === 0
+          ? emptyText
+          : placeholder
 
   return (
     <div className="ss-root" ref={rootRef}>
@@ -209,6 +213,22 @@ export default function SearchableSelect({
 
           {loading ? (
             <div className="ss-empty">Memuat daftar...</div>
+          ) : error && options.length === 0 ? (
+            <div className="ss-empty" role="alert">
+              <div className="ss-empty-error">{error}</div>
+              {onRetry && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  style={{ marginTop: 8 }}
+                  onClick={() => {
+                    onRetry()
+                  }}
+                >
+                  {retryLabel}
+                </button>
+              )}
+            </div>
           ) : filtered.length === 0 ? (
             <div className="ss-empty">
               <div>{options.length === 0 ? emptyText : 'Tidak ada hasil yang cocok.'}</div>
@@ -271,7 +291,7 @@ export default function SearchableSelect({
         </div>
       )}
 
-      {!open && options.length === 0 && !loading && emptyActionLabel && onEmptyAction && (
+      {!open && options.length === 0 && !loading && !error && emptyActionLabel && onEmptyAction && (
         <div className="ss-inline-empty">
           <span>{emptyText}</span>{' '}
           <button type="button" className="ss-link-btn" onClick={onEmptyAction}>
@@ -282,7 +302,15 @@ export default function SearchableSelect({
 
       {error && (
         <div className="ss-error" role="alert">
-          {error}
+          <span>{error}</span>
+          {onRetry && (
+            <>
+              {' '}
+              <button type="button" className="ss-link-btn" onClick={onRetry}>
+                {retryLabel}
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

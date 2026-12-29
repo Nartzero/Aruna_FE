@@ -2,7 +2,22 @@ import { Children, isValidElement } from 'react'
 import SearchableSelect from './SearchableSelect'
 
 // Render ordinary select options using the shared searchable menu.
-export default function AppSelect({ children, value, onChange, id, disabled, required, ...props }) {
+export default function AppSelect({
+  children,
+  value,
+  onChange,
+  id,
+  disabled,
+  required,
+  loading,
+  error,
+  emptyText,
+  onRetry,
+  retryLabel,
+  placeholder,
+  searchPlaceholder,
+  ...props
+}) {
   const options = []
   function collect(nodes, groupDisabled = false) {
     Children.forEach(nodes, (node) => {
@@ -27,10 +42,15 @@ export default function AppSelect({ children, value, onChange, id, disabled, req
       options={options}
       disabled={disabled}
       required={required}
+      loading={loading}
+      error={error}
+      emptyText={emptyText}
+      onRetry={onRetry}
+      retryLabel={retryLabel}
       allowClear={false}
       ariaLabel={props['aria-label'] || props.name || 'Pilih opsi'}
-      placeholder="Pilih opsi..."
-      searchPlaceholder="Cari opsi..."
+      placeholder={placeholder || 'Pilih opsi...'}
+      searchPlaceholder={searchPlaceholder || 'Cari opsi...'}
       onChange={(next) => onChange?.({ target: { value: next, name: props.name }, currentTarget: { value: next, name: props.name } })}
     />
   )

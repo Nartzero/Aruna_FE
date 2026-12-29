@@ -76,6 +76,9 @@ export function useLookupOptions(
   const [periods, setPeriods] = useState([])
   const [accounts, setAccounts] = useState([])
   const [parties, setParties] = useState([])
+  const [periodsError, setPeriodsError] = useState('')
+  const [accountsError, setAccountsError] = useState('')
+  const [partiesError, setPartiesError] = useState('')
   const [loading, setLoading] = useState(false)
   const hasToken = Boolean(idToken)
   const idTokenRef = useRef(idToken)
@@ -90,23 +93,44 @@ export function useLookupOptions(
     setLoading(true)
     const tasks = []
     if (needPeriods) {
+      setPeriodsError('')
       tasks.push(
         listPeriods({ idToken: token, status: periodStatus }).then((r) => {
-          if (r.ok && Array.isArray(r.data)) setPeriods(r.data)
+          if (r.ok && Array.isArray(r.data)) {
+            setPeriods(r.data)
+            setPeriodsError('')
+          } else {
+            setPeriods([])
+            setPeriodsError(r.error || 'Gagal memuat daftar periode fiskal.')
+          }
         }),
       )
     }
     if (needAccounts) {
+      setAccountsError('')
       tasks.push(
         listAccounts({ idToken: token }).then((r) => {
-          if (r.ok && Array.isArray(r.data)) setAccounts(r.data)
+          if (r.ok && Array.isArray(r.data)) {
+            setAccounts(r.data)
+            setAccountsError('')
+          } else {
+            setAccounts([])
+            setAccountsError(r.error || 'Gagal memuat daftar akun COA.')
+          }
         }),
       )
     }
     if (needParties) {
+      setPartiesError('')
       tasks.push(
         listParties({ idToken: token }).then((r) => {
-          if (r.ok && Array.isArray(r.data)) setParties(r.data)
+          if (r.ok && Array.isArray(r.data)) {
+            setParties(r.data)
+            setPartiesError('')
+          } else {
+            setParties([])
+            setPartiesError(r.error || 'Gagal memuat daftar pihak.')
+          }
         }),
       )
     }
@@ -125,6 +149,9 @@ export function useLookupOptions(
     periods,
     accounts,
     parties,
+    periodsError,
+    accountsError,
+    partiesError,
     loadingLookups: loading,
     reloadLookups: reload,
   }

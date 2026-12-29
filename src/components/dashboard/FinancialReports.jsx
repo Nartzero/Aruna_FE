@@ -1,10 +1,12 @@
 import AppSelect from '../common/AppSelect'
-import { useCallback, useEffect, useState } from 'react'
+import SearchableSelect from '../common/SearchableSelect'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   exportFinancialReportCsv,
   getFinancialReport,
   listPeriods,
 } from '../../services/apiService'
+import { formatPeriodOptions } from '../../hooks/useLookupOptions'
 import { formatDateID, formatMinorUnit } from '../../utils/money'
 import { canAccessNavItem, getEffectiveRole } from '../../utils/rbac'
 
@@ -83,9 +85,12 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(false)
   const [periodsLoading, setPeriodsLoading] = useState(false)
+  const [periodsError, setPeriodsError] = useState('')
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
+
+  const periodOptions = useMemo(() => formatPeriodOptions(periods), [periods])
 
   useEffect(() => {
     if (operatingMode === 'lean' || operatingMode === 'growth' || operatingMode === 'enterprise') {
@@ -96,16 +101,21 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
   const loadPeriods = useCallback(async () => {
     if (!idToken) return
     setPeriodsLoading(true)
-    const res = await listPeriods(idToken)
+    setPeriodsError('')
+    const res = await listPeriods({ idToken })
     if (res.ok && Array.isArray(res.data)) {
       setPeriods(res.data)
-      if (!selectedPeriodId && res.data.length > 0) {
+      setPeriodsError('')
+      if (res.data.length > 0) {
         const openFirst = res.data.find((p) => String(p.status).toLowerCase() === 'open') || res.data[0]
-        setSelectedPeriodId(openFirst.id || '')
+        setSelectedPeriodId((prev) => prev || openFirst.id || '')
       }
+    } else {
+      setPeriods([])
+      setPeriodsError(res.error || 'Gagal memuat daftar periode fiskal.')
     }
     setPeriodsLoading(false)
-  }, [idToken, selectedPeriodId])
+  }, [idToken])
 
   const loadReport = useCallback(
     async ({ periodId = selectedPeriodId, mode = selectedMode } = {}) => {
@@ -203,31 +213,27 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
     <div className="finance-reports-wrap">
       <section className="finance-panel finance-reports-toolbar">
         <div className="finance-reports-filters">
-          <label className="finance-field">
-            <span>Periode Fiskal</span>
-            <AppSelect
+          <div className="finance-field finance-field-period">
+            <label htmlFor="report-period">Periode Fiskal</label>
+            <SearchableSelect
+              id="report-period"
               value={selectedPeriodId}
-              onChange={(e) => setSelectedPeriodId(e.target.value)}
-              disabled={periodsLoading || periods.length === 0}
-              aria-label="Pilih periode fiskal"
-            >
-              {periods.length === 0 ? (
-                <option value="">
-                  {periodsLoading ? 'Memuat periode...' : 'Belum ada periode fiskal'}
-                </option>
-              ) : (
-                periods.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({String(p.status).toLowerCase() === 'locked' ? 'Terkunci' : 'Terbuka'})
-                  </option>
-                ))
-              )}
-            </AppSelect>
-          </label>
+              onChange={(val) => setSelectedPeriodId(val)}
+              options={periodOptions}
+              loading={periodsLoading}
+              error={periodsError}
+              onRetry={loadPeriods}
+              allowClear={false}
+              placeholder="Pilih Periode Fiskal..."
+              emptyText="Belum ada periode fiskal."
+              ariaLabel="Pilih periode fiskal"
+            />
+          </div>
 
-          <label className="finance-field">
-            <span>Mode Laporan</span>
+          <div className="finance-field">
+            <label htmlFor="report-mode">Mode Laporan</label>
             <AppSelect
+              id="report-mode"
               value={selectedMode}
               onChange={(e) => setSelectedMode(e.target.value)}
               aria-label="Pilih mode operasi laporan"
@@ -236,7 +242,7 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
               <option value="growth">Growth</option>
               <option value="enterprise">Enterprise</option>
             </AppSelect>
-          </label>
+          </div>
         </div>
 
         <div className="finance-reports-actions">
