@@ -367,28 +367,43 @@ export default function BusinessInsightChat({
         </div>
       )}
 
-      <div className="bi-chat-chips" aria-label="Pertanyaan cepat">
-        {QUICK_PROMPTS.map((prompt) => (
-          <button
-            key={prompt}
-            type="button"
-            className="bi-chip"
-            disabled={!canUseAI || busy}
-            onClick={() => void handleSend(prompt)}
-          >
-            {prompt}
-          </button>
-        ))}
-      </div>
+      {messages.length > 0 && (
+        <div className="bi-chat-chips" aria-label="Rekomendasi pertanyaan">
+          {QUICK_PROMPTS.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              className="bi-chip"
+              disabled={!canUseAI || busy}
+              onClick={() => void handleSend(prompt)}
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="bi-chat-messages" role="log" aria-live="polite">
         {messages.length === 0 ? (
           <div className="bi-chat-empty">
             <strong>Tanyakan apa saja soal {periodName}</strong>
             <p>
-              Pilih pertanyaan cepat di atas atau tulis pertanyaan mengenai laba, kas,
+              Pilih salah satu rekomendasi di bawah atau tulis pertanyaan mengenai laba, kas,
               neraca, atau antrean jurnal periode aktif.
             </p>
+            <div className="bi-empty-bubbles" aria-label="Rekomendasi pertanyaan">
+              {QUICK_PROMPTS.map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  className="bi-prompt-bubble"
+                  disabled={!canUseAI || busy}
+                  onClick={() => void handleSend(prompt)}
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
           </div>
         ) : (
           messages.map((m, idx) => {
