@@ -1072,3 +1072,16 @@ export async function exportFinancialReportCsv({ idToken, periodId = '', mode = 
   const filename = match?.[1] || 'laporan-keuangan.csv'
   return { ok: true, status: response.status, blob, filename }
 }
+export function listAgentRuns(idToken) {
+  return requestJson('/api/v1/agent/runs', { idToken })
+}
+export function startAgentRun({ idToken, periodId, goal }) {
+  return requestJson('/api/v1/agent/runs', {
+    method: 'POST', idToken, body: { period_id: periodId, goal },
+  })
+}
+export function reviewAgentRun({ idToken, id, decision, note = '', title = '', reason = '' }) {
+  return requestJson(`/api/v1/agent/runs/${encodeURIComponent(id)}/review`, {
+    method: 'POST', idToken, body: { decision, note, title, reason },
+  })
+}

@@ -1,3 +1,4 @@
+import AuditAgentPanel from './AuditAgentPanel'
 import AppSelect from '../common/AppSelect'
 import { displayLabel } from '../../utils/displayLabel'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -148,6 +149,7 @@ export default function AuditAITab({ idToken }) {
 
   return (
     <>
+      <AuditAgentPanel idToken={idToken} periodId={periodId} />
       <section className="dash-card">
         <div className="dash-card-head">
           <div>
