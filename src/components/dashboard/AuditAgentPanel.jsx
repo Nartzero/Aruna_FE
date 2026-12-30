@@ -16,7 +16,7 @@ const rupiah = value => value == null || value === '' || !Number.isFinite(Number
   ? '—' : new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 }).format(Number(value))
 
 export default function AuditAgentPanel({ idToken, periodId }) {
-  const [goal, setGoal] = useState('Periksa kondisi arus kas dan usulkan tindak lanjut bila diperlukan.')
+  const [goal, setGoal] = useState('')
   const [runs, setRuns] = useState([])
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
