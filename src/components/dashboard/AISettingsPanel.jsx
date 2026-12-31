@@ -203,8 +203,11 @@ export default function AISettingsPanel({ idToken, operatingMode = 'lean', healt
         <div className="dash-card-head">
           <div>
             <h2 className="dash-card-title">AI Agent API Key (Admin)</h2>
+            <p className="dash-card-desc">Provider server — {settings?.server_provider || 'gemini'} · {settings?.server_model || 'default'}</p>
             <p className="dash-card-desc">
-              {settings?.has_custom_api_key
+              {settings?.server_provider && settings.server_provider !== 'gemini'
+                ? (settings.server_default_key_ready ? 'API key dikelola melalui konfigurasi server.' : 'API key server belum tersedia.')
+                : settings?.has_custom_api_key
                 ? `Aktif: AI Agent API Key Kustom (${settings.masked_api_key})`
                 : settings?.server_default_key_ready
                   ? 'Aktif: AI Agent API Key Default Server (Gemini 2.5 Flash)'
@@ -214,7 +217,8 @@ export default function AISettingsPanel({ idToken, operatingMode = 'lean', healt
           {loading && <span className="status-badge badge-info">Memuat...</span>}
         </div>
 
-        <p className="dash-card-desc">API default menggunakan Gemini 2.5 Flash.</p>
+        {(!settings?.server_provider || settings.server_provider === 'gemini') && <>
+        <p className="dash-card-desc">API default menggunakan Gemini.</p>
 
         <form className="dash-inline-form" onSubmit={handleSaveApiKey}>
           <div className="field">
@@ -252,6 +256,7 @@ export default function AISettingsPanel({ idToken, operatingMode = 'lean', healt
             </button>
           )}
         </form>
+        </>}
       </section>
 
       <section className="dash-card">
