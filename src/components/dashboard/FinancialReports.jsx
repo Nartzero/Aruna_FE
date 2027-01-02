@@ -1,6 +1,6 @@
 import SearchableSelect from '../common/SearchableSelect'
 import ReportCharts from './ReportCharts'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   exportFinancialReportCsv,
   getFinancialReport,
@@ -93,7 +93,6 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
 
   const [periods, setPeriods] = useState([])
   const [selectedPeriodId, setSelectedPeriodId] = useState('')
-  const reportRequest = useRef(0)
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(false)
   const [periodsLoading, setPeriodsLoading] = useState(false)
@@ -126,7 +125,6 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
   const loadReport = useCallback(
     async ({ periodId = selectedPeriodId, mode = activeMode } = {}) => {
       if (!idToken) return
-      const request = ++reportRequest.current
       setLoading(true)
       setError('')
       setExportError('')
@@ -135,7 +133,6 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
         periodId,
         mode,
       })
-      if (request !== reportRequest.current) return
       if (!res.ok) {
         setReport(null)
         setError(res.error || 'Gagal memuat laporan keuangan dari server.')
@@ -157,7 +154,6 @@ export default function FinancialReports({ session, operatingMode = 'lean', onNa
   useEffect(() => {
     if (!idToken) return
     void loadReport({ periodId: selectedPeriodId, mode: activeMode })
-    return () => { reportRequest.current += 1 }
   }, [idToken, selectedPeriodId, activeMode, loadReport])
 
   const canExport = Boolean(

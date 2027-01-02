@@ -1071,9 +1071,9 @@ export default function SubledgerTab({ idToken, session }) {
 
       {isReadOnlyTab && needsMakerUpgrade(session) && (
         <div className="alert alert-warning" role="status" style={{ marginBottom: 8 }}>
-          Akses dibatasi oleh delegasi RBAC <strong>role_scope: viewer</strong>. Hubungi Admin/Owner
-          untuk meng-upgrade peran ke <strong>maker</strong> atau <strong>editor</strong> di menu
-          Delegasi RBAC agar dapat membuat atau mengedit data.
+          Akses Anda saat ini hanya untuk melihat data. Hubungi Pemilik Perusahaan atau Admin
+          untuk memperbarui wewenang menjadi <strong>Pembuat Data</strong> atau{' '}
+          <strong>Penyunting Data</strong> di menu Delegasi Akses agar dapat membuat atau mengubah data.
         </div>
       )}
 

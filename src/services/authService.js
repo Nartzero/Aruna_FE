@@ -12,6 +12,7 @@ import {
 } from 'firebase/auth'
 import { doc, getDoc } from 'firebase/firestore'
 import { auth, db, isFirebaseConfigured } from '../lib/firebase'
+import { getFriendlyErrorMessage } from '../utils/friendlyMessages'
 
 function ensureFirebaseReady() {
   if (!isFirebaseConfigured || !auth) {
@@ -46,9 +47,9 @@ export function mapAuthError(error) {
     case 'auth/network-request-failed':
       return 'Koneksi bermasalah. Periksa jaringan kamu.'
     case 'permission-denied':
-      return 'Akses profil Firestore ditolak oleh aturan keamanan.'
+      return 'Akses data ditolak oleh aturan keamanan. Silakan hubungi Pemilik Perusahaan atau Admin.'
     default:
-      return error?.message || 'Terjadi kesalahan. Silakan coba lagi.'
+      return getFriendlyErrorMessage(error, { fallback: 'Terjadi kesalahan. Silakan coba lagi.' })
   }
 }
 

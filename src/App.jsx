@@ -9,8 +9,16 @@ import LobbyView from './components/LobbyView'
 import './App.css'
 
 const DashboardLayout = lazy(() => import('./components/dashboard/DashboardLayout'))
+const AnaraLandingPage = lazy(() => import('./pages/AnaraLandingPage'))
+
+function isAnaraPathname() {
+  if (typeof window === 'undefined') return false
+  const p = String(window.location.pathname || '').replace(/\/+$/, '')
+  return p === '/anara'
+}
 
 export default function App() {
+  const [isAnaraRoute, setIsAnaraRoute] = useState(() => isAnaraPathname())
   const [session, setSession] = useState(null)
   const [isAuthLoading, setIsAuthLoading] = useState(Boolean(isFirebaseConfigured && auth))
   const [pendingOtpAuth, setPendingOtpAuth] = useState(null)
@@ -20,13 +28,23 @@ export default function App() {
   const rehydratedUidRef = useRef('')
 
   useEffect(() => {
+    const onPopState = () => setIsAnaraRoute(isAnaraPathname())
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  useEffect(() => {
+    if (isAnaraRoute) {
+      document.title = 'Anara — Platform Finansial & Business Insight'
+      return
+    }
     if (!session) return
     const status = getMemberStatus(session)
     document.title =
       status === 'active'
         ? 'Dashboard — aruna'
         : 'Menu Lobi — aruna'
-  }, [session])
+  }, [session, isAnaraRoute])
 
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
@@ -176,6 +194,18 @@ export default function App() {
     } finally {
       setIsLoggingOut(false)
     }
+  }
+
+  if (isAnaraRoute) {
+    const leaveAnara = () => {
+      window.history.pushState({}, '', '/')
+      setIsAnaraRoute(false)
+    }
+    return (
+      <Suspense fallback={<div role="status">Memuat halaman Anara...</div>}>
+        <AnaraLandingPage onLogin={leaveAnara} onStart={leaveAnara} />
+      </Suspense>
+    )
   }
 
   if (isAuthLoading) {

@@ -166,8 +166,8 @@ export const NAV_ITEMS = [
     label: 'Delegasi RBAC',
     tab: 'enterprise',
     enterpriseSubTab: 'rbac',
-    title: 'Delegasi RBAC Divisi',
-    sub: 'Pengajuan perubahan role divisi (PENDING_APPROVAL) dengan TTL 7 hari.',
+    title: 'Delegasi Akses Divisi',
+    sub: 'Pengajuan perubahan peran divisi yang menunggu persetujuan selama 7 hari.',
     modes: ['growth', 'enterprise'],
   },
   {
@@ -187,6 +187,15 @@ export const NAV_ITEMS = [
     enterpriseSubTab: 'mode',
     title: 'Mode Operasi Perusahaan',
     sub: 'Soft-switch antara Lean, Growth, dan Enterprise untuk periode OPEN.',
+    modes: ['lean', 'growth', 'enterprise'],
+  },
+  {
+    id: 'mode_approvals',
+    group: 'admin',
+    label: 'Persetujuan Mode',
+    tab: 'mode_approvals',
+    title: 'Persetujuan Perubahan Mode',
+    sub: 'Konfirmasi perubahan mode operasi melalui Verifikasi OTP Admin atau Persetujuan Dua Admin.',
     modes: ['lean', 'growth', 'enterprise'],
   },
   {
@@ -694,6 +703,7 @@ export function canAccessNavItem(session, itemId, overrideMode = '') {
       )
     case 'members':
     case 'operating_mode':
+    case 'mode_approvals':
     case 'settings':
       return role === 'admin'
     default:

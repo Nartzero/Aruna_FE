@@ -14,6 +14,7 @@ const paths = {
   ai_tracer: <><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></>,
   executive: <><path d="M4 20V9m5 11V5m6 15v-8m5 8V3"/></>,
   settings: <><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="white"/><circle cx="15" cy="17" r="3" fill="white"/></>,
+  mode_approvals: <><path d="M12 3 4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7l-8-4Z"/><path d="m9 12 2 2 4-4"/></>,
   members: <><circle cx="9" cy="8" r="3"/><path d="M3 20c0-5 3-8 6-8s6 3 6 8M16 5c5 0 5 6 0 7m1 2c3 1 4 3 4 6"/></>,
 }
 

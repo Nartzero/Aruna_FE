@@ -4,6 +4,7 @@ import {
   getAITraceRules,
   getCompanyOperatingMode,
   listChangeRequests,
+  listModeChangeRequests,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -28,6 +29,7 @@ const EnterpriseTab = lazy(() => import('./EnterpriseTab'))
 const JournalsTab = lazy(() => import('./JournalsTab'))
 const MasterAccountsPeriodsTab = lazy(() => import('./MasterAccountsPeriodsTab'))
 const MembersCodesTab = lazy(() => import('./MembersCodesTab'))
+const ModeApprovalsTab = lazy(() => import('./ModeApprovalsTab'))
 import FinanceOverview from './FinanceOverview'
 import NavIcon, { ArunaMark } from './NavIcon'
 const ProfileTab = lazy(() => import('./ProfileTab'))
@@ -66,6 +68,7 @@ export default function DashboardLayout({
   const [unreadCount, setUnreadCount] = useState(0)
   const [pendingJournalCR, setPendingJournalCR] = useState(0)
   const [pendingSubledgerCR, setPendingSubledgerCR] = useState(0)
+  const [pendingModeApprovals, setPendingModeApprovals] = useState(0)
   const [notifOpen, setNotifOpen] = useState(false)
   const notifRef = useRef(null)
   const notifButtonRef = useRef(null)
@@ -144,6 +147,15 @@ export default function DashboardLayout({
         const sCount = crRes.data.filter((x) => x.entity_type !== 'journal').length
         setPendingJournalCR(jCount)
         setPendingSubledgerCR(sCount)
+      }
+    }
+    if (role === 'admin') {
+      const companyId = session?.companyId || session?.member?.company_id || ''
+      if (companyId) {
+        const modeReqRes = await listModeChangeRequests({ idToken: session.idToken, companyId })
+        if (modeReqRes.ok && modeReqRes.data) {
+          setPendingModeApprovals(Number(modeReqRes.data.pending_action_count || 0))
+        }
       }
     }
   }, [session])
@@ -228,7 +240,42 @@ export default function DashboardLayout({
       : NAV_ITEMS.find((item) => item.id === safeActiveNavId) ?? FINANCE_VIEW_META.insight
   const activeTab = activeNavItem.tab
 
+  const handleCompanyModeChanged = useCallback(
+    (nextMode) => {
+      const normalized = String(nextMode || '').trim().toLowerCase()
+      if (normalized !== 'lean' && normalized !== 'growth' && normalized !== 'enterprise') {
+        return
+      }
+      const companyId = session?.companyId || session?.member?.company_id || ''
+      saveCompanyMode(companyId, normalized)
+      setOperatingMode(normalized)
+      if (typeof onSessionUpdate === 'function') {
+        onSessionUpdate((prev) => {
+          if (!prev) return prev
+          return {
+            ...prev,
+            operatingMode: normalized,
+            member: prev.member ? { ...prev.member, operating_mode: normalized } : prev.member,
+          }
+        })
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('aruna:mode-changed', {
+            detail: { companyId, mode: normalized },
+          }),
+        )
+      }
+      void loadOperatingMode()
+      void loadNotifications()
+    },
+    [session, onSessionUpdate, loadOperatingMode, loadNotifications],
+  )
+
   function getNavBadge(itemId) {
+    if (itemId === 'mode_approvals') {
+      return pendingModeApprovals > 0 ? `${pendingModeApprovals}` : 'Admin'
+    }
     if (itemId === 'members' || itemId === 'operating_mode') return 'Admin'
     if (itemId === 'settings') {
       return operatingMode === 'lean' ? 'Platform' : 'BYOK'
@@ -534,11 +581,16 @@ export default function DashboardLayout({
               session={session}
               initialSubTab={activeNavItem.enterpriseSubTab || 'mode'}
               operatingMode={operatingMode}
-              onModeChanged={(nextMode) => {
-                const companyId = session?.companyId || session?.member?.company_id || ''
-                saveCompanyMode(companyId, nextMode)
-                setOperatingMode(nextMode)
-              }}
+              onModeChanged={handleCompanyModeChanged}
+            />
+          )}
+          {activeTab === 'mode_approvals' && (
+            <ModeApprovalsTab
+              idToken={session.idToken}
+              session={session}
+              operatingMode={operatingMode}
+              onModeChanged={handleCompanyModeChanged}
+              onPendingCountChange={(count) => setPendingModeApprovals(Number(count || 0))}
             />
           )}
           {activeTab === 'tasks' && (

@@ -1,4 +1,5 @@
 import { auth } from '../lib/firebase'
+import { getFriendlyErrorMessage } from '../utils/friendlyMessages'
 
 const DEFAULT_API_BASE_URL = 'http://localhost:8080'
 
@@ -89,7 +90,7 @@ async function executeFetch(path, { method, body, memberVersion, token }) {
       status: 0,
       networkError: true,
       data: null,
-      error: `Tidak dapat terhubung ke backend (${API_BASE_URL}). Pastikan server Golang berjalan.`,
+      error: getFriendlyErrorMessage('', { status: 0 }),
     }
   }
 
@@ -101,13 +102,17 @@ async function executeFetch(path, { method, body, memberVersion, token }) {
   }
 
   if (!response.ok || payload?.success === false) {
+    const code = payload?.code || ''
     return {
       ok: false,
       status: response.status,
-      code: payload?.code || '',
+      code,
       networkError: false,
       data: payload?.data ?? null,
-      error: payload?.error || `Permintaan gagal (HTTP ${response.status}).`,
+      error: getFriendlyErrorMessage(payload?.error || '', {
+        status: response.status,
+        code,
+      }),
     }
   }
 
@@ -385,18 +390,45 @@ export function getAISettings(idToken) {
 
 export function updateAISettings({
   idToken,
+  provider,
+  model,
+  baseUrl,
+  apiKey,
   geminiApiKey,
   useCustomRules,
   questionnaire,
   customDescription,
 }) {
   const body = {}
+  if (provider !== undefined) body.provider = provider
+  if (model !== undefined) body.model = model
+  if (baseUrl !== undefined) body.base_url = baseUrl
+  if (apiKey !== undefined) body.api_key = apiKey
   if (geminiApiKey !== undefined) body.gemini_api_key = geminiApiKey
   if (useCustomRules !== undefined) body.use_custom_rules = Boolean(useCustomRules)
   if (questionnaire !== undefined) body.questionnaire = questionnaire
   if (customDescription !== undefined) body.custom_description = customDescription
   return requestJson('/api/v1/ai/settings', {
     method: 'PUT',
+    idToken,
+    body,
+  })
+}
+
+export function testAISettings({
+  idToken,
+  provider,
+  model,
+  baseUrl,
+  apiKey,
+}) {
+  const body = {}
+  if (provider !== undefined) body.provider = provider
+  if (model !== undefined) body.model = model
+  if (baseUrl !== undefined) body.base_url = baseUrl
+  if (apiKey !== undefined) body.api_key = apiKey
+  return requestJson('/api/v1/ai/settings/test', {
+    method: 'POST',
     idToken,
     body,
   })
@@ -882,6 +914,87 @@ export function switchOperatingMode({ idToken, companyId, operatingMode, reason 
       reason: reason.trim(),
     },
   })
+}
+
+export function createModeChangeRequest({
+  idToken,
+  companyId,
+  toMode,
+  termsVersion = 'v1.0.0',
+  termsAccepted = false,
+  note = '',
+}) {
+  return requestJson(`/api/v1/companies/${encodeURIComponent(companyId)}/mode/requests`, {
+    method: 'POST',
+    idToken,
+    body: {
+      to_mode: toMode,
+      terms_version: termsVersion,
+      terms_accepted: Boolean(termsAccepted),
+      note: String(note || '').trim(),
+    },
+  })
+}
+
+export function listModeChangeRequests({ idToken, companyId }) {
+  return requestJson(`/api/v1/companies/${encodeURIComponent(companyId)}/mode/requests`, {
+    method: 'GET',
+    idToken,
+  })
+}
+
+export function verifyModeChangeOTP({ idToken, companyId, reqId, otp }) {
+  return requestJson(
+    `/api/v1/companies/${encodeURIComponent(companyId)}/mode/requests/${encodeURIComponent(reqId)}/verify-otp`,
+    {
+      method: 'POST',
+      idToken,
+      body: { otp: String(otp || '').trim() },
+    },
+  )
+}
+
+export function resendModeChangeOTP({ idToken, companyId, reqId }) {
+  return requestJson(
+    `/api/v1/companies/${encodeURIComponent(companyId)}/mode/requests/${encodeURIComponent(reqId)}/resend-otp`,
+    {
+      method: 'POST',
+      idToken,
+    },
+  )
+}
+
+export function approveModeChangeRequest({ idToken, companyId, reqId, note = '' }) {
+  return requestJson(
+    `/api/v1/companies/${encodeURIComponent(companyId)}/mode/requests/${encodeURIComponent(reqId)}/approve`,
+    {
+      method: 'POST',
+      idToken,
+      body: { note: String(note || '').trim() },
+    },
+  )
+}
+
+export function rejectModeChangeRequest({ idToken, companyId, reqId, note = '' }) {
+  return requestJson(
+    `/api/v1/companies/${encodeURIComponent(companyId)}/mode/requests/${encodeURIComponent(reqId)}/reject`,
+    {
+      method: 'POST',
+      idToken,
+      body: { note: String(note || '').trim() },
+    },
+  )
+}
+
+export function cancelModeChangeRequest({ idToken, companyId, reqId, note = '' }) {
+  return requestJson(
+    `/api/v1/companies/${encodeURIComponent(companyId)}/mode/requests/${encodeURIComponent(reqId)}/cancel`,
+    {
+      method: 'POST',
+      idToken,
+      body: { note: String(note || '').trim() },
+    },
+  )
 }
 
 export function submitRBACRequest({ idToken, payload }) {

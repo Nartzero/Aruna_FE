@@ -508,20 +508,3 @@
   .finance-panel { break-inside:avoid; border-color:#ccc; }
 }
 
-
-/* Consistent sizing for dashboard actions. */
-.btn, .btn.btn-sm, .finance-button, .finance-btn-secondary {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 120px;
-  min-height: 44px;
-  height: 44px;
-  padding: 0 16px;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.2;
-  border-radius: 12px;
-  white-space: nowrap;
-}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { askAIChat } from '../../services/apiService'
+import { getFriendlyErrorMessage } from '../../utils/friendlyMessages'
 import { formatMinorUnit } from '../../utils/money'
 import { getEffectiveRole } from '../../utils/rbac'
 import {
@@ -72,7 +73,9 @@ function formatFriendlyError(res) {
   if (res.status === 503) {
     return 'Layanan AI belum dikonfigurasi pada server saat ini.'
   }
-  return res.error || 'Terjadi kendala saat memproses pertanyaan AI. Silakan coba lagi.'
+  return getFriendlyErrorMessage(res, {
+    fallback: 'Terjadi kendala saat memproses pertanyaan AI. Silakan coba lagi.',
+  })
 }
 
 function StructuredAiCard({ narrativeText, data, rawJson }) {
@@ -182,19 +185,19 @@ function StructuredAiCard({ narrativeText, data, rawJson }) {
           <div className="bi-ai-forecast-grid">
             <div>
               <span>Kas Masuk</span>
-              <strong>{inflow == null ? '—' : formatAiRupiah(inflow)}</strong>
+              <strong>{formatAiRupiah(inflow ?? 0)}</strong>
             </div>
             <div>
               <span>Kas Keluar</span>
-              <strong>{outflow == null ? '—' : formatAiRupiah(outflow)}</strong>
+              <strong>{formatAiRupiah(outflow ?? 0)}</strong>
             </div>
             <div>
               <span>Arus Kas Bersih</span>
-              <strong>{netCf == null ? '—' : formatAiRupiah(netCf)}</strong>
+              <strong>{formatAiRupiah(netCf ?? 0)}</strong>
             </div>
             <div className="is-emphasis">
               <span>Estimasi Kas Akhir</span>
-              <strong>{endingCash == null ? '—' : formatAiRupiah(endingCash)}</strong>
+              <strong>{formatAiRupiah(endingCash ?? 0)}</strong>
             </div>
           </div>
           {(forecast?.disclaimer || baseForecast?.disclaimer) && (

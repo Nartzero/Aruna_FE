@@ -80,18 +80,22 @@ export function useLookupOptions(
   const [accountsError, setAccountsError] = useState('')
   const [partiesError, setPartiesError] = useState('')
   const [loading, setLoading] = useState(false)
-  const requestRef = useRef(0)
+  const hasToken = Boolean(idToken)
+  const idTokenRef = useRef(idToken)
+
+  useEffect(() => {
+    idTokenRef.current = idToken
+  }, [idToken])
+
   const reload = useCallback(async () => {
-    const token = idToken
-    if (!token) return
-    const request = ++requestRef.current
+    const token = idTokenRef.current
+    if (!hasToken || !token) return
     setLoading(true)
     const tasks = []
     if (needPeriods) {
       setPeriodsError('')
       tasks.push(
         listPeriods({ idToken: token, status: periodStatus }).then((r) => {
-          if (request !== requestRef.current) return
           if (r.ok && Array.isArray(r.data)) {
             setPeriods(r.data)
             setPeriodsError('')
@@ -106,7 +110,6 @@ export function useLookupOptions(
       setAccountsError('')
       tasks.push(
         listAccounts({ idToken: token }).then((r) => {
-          if (request !== requestRef.current) return
           if (r.ok && Array.isArray(r.data)) {
             setAccounts(r.data)
             setAccountsError('')
@@ -121,7 +124,6 @@ export function useLookupOptions(
       setPartiesError('')
       tasks.push(
         listParties({ idToken: token }).then((r) => {
-          if (request !== requestRef.current) return
           if (r.ok && Array.isArray(r.data)) {
             setParties(r.data)
             setPartiesError('')
@@ -133,17 +135,14 @@ export function useLookupOptions(
       )
     }
     await Promise.all(tasks)
-    if (request === requestRef.current) setLoading(false)
-  }, [idToken, needPeriods, periodStatus, needAccounts, needParties])
+    setLoading(false)
+  }, [hasToken, needPeriods, periodStatus, needAccounts, needParties])
 
   useEffect(() => {
     const tid = window.setTimeout(() => {
       void reload()
     }, 0)
-    return () => {
-      window.clearTimeout(tid)
-      requestRef.current += 1
-    }
+    return () => window.clearTimeout(tid)
   }, [reload])
 
   return {

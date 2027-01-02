@@ -1,5 +1,7 @@
 import AppSelect from '../common/AppSelect'
+import ModeChangeModal from './ModeChangeModal'
 import { displayLabel } from '../../utils/displayLabel'
+import { getFriendlyErrorMessage } from '../../utils/friendlyMessages'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   approveRBACRequest,
@@ -7,6 +9,7 @@ import {
   getExecutiveDashboard,
   listAIFindings,
   listMembers,
+  listModeChangeRequests,
   listPeriodChecklists,
   listRBACRequests,
   rejectRBACRequest,
@@ -14,7 +17,6 @@ import {
   rollForwardPeriod,
   runAITrace,
   submitRBACRequest,
-  switchOperatingMode,
   updateAITraceRules,
   updatePeriodChecklist,
 } from '../../services/apiService'
@@ -303,13 +305,9 @@ function bpsToRatio(bps) {
 }
 
 function formatApiError(res) {
-  if (res.code === 'MEMBERSHIP_UPDATED') {
-    return 'Hak akses Anda baru saja diperbarui oleh Admin. Silakan muat ulang sesi.'
-  }
-  if (res.code === 'FEATURE_NOT_AVAILABLE_IN_MODE') {
-    return 'Aturan AI kustom dinonaktifkan pada mode Lean (UMKM). Ubah ke Growth atau Enterprise terlebih dahulu.'
-  }
-  return res.error
+  return getFriendlyErrorMessage(res, {
+    fallback: 'Terjadi kendala saat memproses permintaan. Silakan coba kembali.',
+  })
 }
 
 export default function EnterpriseTab({
@@ -317,7 +315,7 @@ export default function EnterpriseTab({
   session,
   initialSubTab = '',
   operatingMode = '',
-  onModeChanged,
+  onModeChanged: _onModeChanged,
 }) {
   const role = getEffectiveRole(session)
   const isAdmin = role === 'admin'
@@ -357,8 +355,11 @@ export default function EnterpriseTab({
     operatingMode || session?.member?.operating_mode || 'lean',
   )
   const [modeReason, setModeReason] = useState('')
-  const [activeDivisions, setActiveDivisions] = useState([])
+  const [activeDivisions] = useState([])
   const [savingMode, setSavingMode] = useState(false)
+  const [modeModalOpen, setModeModalOpen] = useState(false)
+  const [modeAdminCount, setModeAdminCount] = useState(1)
+  const [modeTermsVersion, setModeTermsVersion] = useState('v1.0.0')
 
   // RBAC Requests state
   const [rbacRequests, setRbacRequests] = useState([])
@@ -514,31 +515,13 @@ export default function EnterpriseTab({
       return
     }
     setSavingMode(true)
-    const res = await switchOperatingMode({
-      idToken,
-      companyId,
-      operatingMode: selectedMode,
-      reason: modeReason,
-    })
+    const metaRes = await listModeChangeRequests({ idToken, companyId })
     setSavingMode(false)
-    if (!res.ok) {
-      setErrorMsg(formatApiError(res))
-      return
+    if (metaRes.ok && metaRes.data) {
+      setModeAdminCount(Number(metaRes.data.active_admin_count || 1))
+      if (metaRes.data.terms_version) setModeTermsVersion(metaRes.data.terms_version)
     }
-    const nextMode = res.data?.operating_mode || selectedMode
-    setActiveDivisions(res.data?.active_divisions || [])
-    setNotice(
-      `Mode diubah ke ${String(nextMode).toUpperCase()}. ${
-        res.data?.rules_auto_seeded
-          ? 'Aturan AI default otomatis dibuat.'
-          : 'Periode LOCKED tetap tidak berubah.'
-      }`,
-    )
-    setModeReason('')
-    if (typeof onModeChanged === 'function') {
-      onModeChanged(nextMode)
-    }
-    void loadRules()
+    setModeModalOpen(true)
   }
 
   function handleDivisionChange(nextDiv) {
@@ -1117,11 +1100,29 @@ export default function EnterpriseTab({
                   className="btn btn-primary btn-sm"
                   disabled={savingMode}
                 >
-                  {savingMode ? 'Menyimpan...' : 'Simpan Mode Operasi'}
+                  {savingMode ? 'Menyiapkan...' : 'Ajukan Perubahan Mode'}
                 </button>
               </div>
             )}
           </form>
+
+          <ModeChangeModal
+            open={modeModalOpen}
+            onClose={() => setModeModalOpen(false)}
+            idToken={idToken}
+            companyId={companyId}
+            currentMode={operatingMode || selectedMode}
+            activeAdminCount={modeAdminCount}
+            termsVersion={modeTermsVersion}
+            onSubmitted={(created) => {
+              setModeReason('')
+              setNotice(
+                created?.approval_mode === 'single_admin_otp'
+                  ? 'Permintaan perubahan mode dibuat. Kode OTP 5-digit telah dikirim ke email Anda — selesaikan verifikasi di menu Persetujuan Mode.'
+                  : 'Permintaan perubahan mode dibuat dan menunggu persetujuan Admin atau Pemilik Perusahaan lain di menu Persetujuan Mode.',
+              )
+            }}
+          />
 
           {activeDivisions.length > 0 && (
             <div style={{ marginTop: 14 }}>

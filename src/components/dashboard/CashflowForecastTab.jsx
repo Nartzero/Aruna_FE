@@ -17,7 +17,6 @@ export default function CashflowForecastTab({ idToken }) {
 
   const [periodId, setPeriodId] = useState('')
   const [cashflow, setCashflow] = useState(null)
-  const [resultPeriod, setResultPeriod] = useState('')
   const [loadingCf, setLoadingCf] = useState(false)
   const [cfError, setCfError] = useState('')
 
@@ -28,7 +27,6 @@ export default function CashflowForecastTab({ idToken }) {
       return
     }
     setCfError('')
-    setCashflow(null)
     setLoadingCf(true)
     const res = await getQuarterlyCashflow({ idToken, periodId: periodId.trim() })
     setLoadingCf(false)
@@ -36,7 +34,6 @@ export default function CashflowForecastTab({ idToken }) {
       setCfError(res.error)
       return
     }
-    setResultPeriod(periodId)
     setCashflow(res.data)
   }
 
@@ -58,7 +55,7 @@ export default function CashflowForecastTab({ idToken }) {
               id="cf-period"
               label="Periode Fiskal"
               value={periodId}
-              onChange={(val) => { setPeriodId(val); setCashflow(null); setCfError('') }}
+              onChange={(val) => setPeriodId(val)}
               options={periodOptions}
               loading={loadingLookups}
               error={periodsError}
@@ -83,7 +80,7 @@ export default function CashflowForecastTab({ idToken }) {
           </div>
         )}
 
-        {cashflow && resultPeriod === periodId ? (
+        {cashflow ? (
           <>
             <div className="kpi-grid">
               <div className="kpi-card">
