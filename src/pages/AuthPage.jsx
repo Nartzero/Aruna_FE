@@ -174,6 +174,7 @@ export default function AuthPage({
   initialNotice = '',
   pendingOtpAuth = null,
   onPendingOtpHandled,
+  onBackToHome,
   onAuthenticated,
   onAuthFlowChange,
 }) {
@@ -810,6 +811,7 @@ export default function AuthPage({
     return (
       <RoleSelector
         onSelect={handleSelectAccess}
+        onBackToHome={onBackToHome}
         notice={notice}
       />
     )

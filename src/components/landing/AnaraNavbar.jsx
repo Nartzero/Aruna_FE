@@ -2,12 +2,12 @@ export default function AnaraNavbar({ onLogin, onStart }) {
   return (
     <header className="an-nav">
       <div className="an-container an-nav-inner">
-        <a href="#top" className="an-logo">
-          <span className="an-logo-mark" aria-hidden="true">A</span>
-          <span>Anara</span>
+        <a href="#top" className="an-logo" aria-label="aruna beranda">
+          <img className="an-logo-img" src="/aruna-logo.png" alt="" />
+          <span>aruna</span>
         </a>
 
-        <nav className="an-nav-links" aria-label="Navigasi utama Anara">
+        <nav className="an-nav-links" aria-label="Navigasi utama aruna">
           <a href="#fitur">Fitur</a>
           <a href="#mode">Mode Operasi</a>
           <a href="#keamanan">Keamanan</a>

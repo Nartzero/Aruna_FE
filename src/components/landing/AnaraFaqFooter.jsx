@@ -10,11 +10,11 @@ const FAQS = [
     a: 'Jika perusahaan hanya memiliki 1 admin aktif, verifikasi dilakukan dengan kode OTP 5-digit via email. Jika ada 2 atau lebih admin aktif, wajib melalui persetujuan oleh admin atau pemilik perusahaan yang berbeda.',
   },
   {
-    q: 'Apakah kunci API AI (BYOK) aman disimpan di Anara?',
+    q: 'Apakah kunci API AI (BYOK) aman disimpan di aruna?',
     a: 'Ya. Kunci API BYOK disimpan terenkripsi menggunakan AES-256-GCM di server dan hanya digunakan saat mengeksekusi permintaan analisis yang Anda izinkan.',
   },
   {
-    q: 'Apakah Anara cocok untuk UMKM maupun perusahaan besar?',
+    q: 'Apakah aruna cocok untuk UMKM maupun perusahaan besar?',
     a: 'Ya. Anda dapat memulai dari mode Lean untuk alur kerja ringan, lalu beralih ke Growth atau Enterprise saat kebutuhan kontrol divisi dan audit meningkat.',
   },
 ]
@@ -56,7 +56,7 @@ export default function AnaraFaqFooter() {
       <footer className="an-footer">
         <div className="an-container an-footer-inner">
           <div>
-            <strong style={{ color: '#fff', fontSize: 16 }}>Anara</strong>
+            <strong style={{ color: '#fff', fontSize: 16 }}>aruna</strong>
             <span style={{ marginLeft: 10 }}>Platform Finansial &amp; Business Insight</span>
           </div>
           <div>

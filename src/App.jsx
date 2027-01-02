@@ -11,14 +11,19 @@ import './App.css'
 const DashboardLayout = lazy(() => import('./components/dashboard/DashboardLayout'))
 const AnaraLandingPage = lazy(() => import('./pages/AnaraLandingPage'))
 
-function isAnaraPathname() {
-  if (typeof window === 'undefined') return false
-  const p = String(window.location.pathname || '').replace(/\/+$/, '')
-  return p === '/anara'
+function normalizePathname(pathname) {
+  const raw = String(pathname || '/').replace(/\/+$/, '')
+  if (raw === '' || raw === '/anara') return '/'
+  return raw
+}
+
+function getCurrentPathname() {
+  if (typeof window === 'undefined') return '/'
+  return normalizePathname(window.location.pathname)
 }
 
 export default function App() {
-  const [isAnaraRoute, setIsAnaraRoute] = useState(() => isAnaraPathname())
+  const [pathname, setPathname] = useState(() => getCurrentPathname())
   const [session, setSession] = useState(null)
   const [isAuthLoading, setIsAuthLoading] = useState(Boolean(isFirebaseConfigured && auth))
   const [pendingOtpAuth, setPendingOtpAuth] = useState(null)
@@ -27,15 +32,38 @@ export default function App() {
   const isAuthFlowActiveRef = useRef(false)
   const rehydratedUidRef = useRef('')
 
+  const isLoginRoute = pathname === '/login'
+
+  function navigateTo(nextPath, { replace = false } = {}) {
+    const normalized = normalizePathname(nextPath)
+    if (typeof window !== 'undefined' && normalizePathname(window.location.pathname) !== normalized) {
+      if (replace) {
+        window.history.replaceState({}, '', normalized)
+      } else {
+        window.history.pushState({}, '', normalized)
+      }
+    }
+    setPathname(normalized)
+  }
+
   useEffect(() => {
-    const onPopState = () => setIsAnaraRoute(isAnaraPathname())
+    const onPopState = () => setPathname(getCurrentPathname())
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
   useEffect(() => {
-    if (isAnaraRoute) {
-      document.title = 'Anara — Platform Finansial & Business Insight'
+    if (
+      typeof window !== 'undefined' &&
+      String(window.location.pathname || '').replace(/\/+$/, '') === '/anara'
+    ) {
+      window.history.replaceState({}, '', '/')
+    }
+  }, [pathname])
+
+  useEffect(() => {
+    if (!session && !pendingOtpAuth && !isLoginRoute) {
+      document.title = 'aruna — Platform Finansial & Business Insight'
       return
     }
     if (!session) return
@@ -44,7 +72,7 @@ export default function App() {
       status === 'active'
         ? 'Dashboard — aruna'
         : 'Menu Lobi — aruna'
-  }, [session, isAnaraRoute])
+  }, [session, pendingOtpAuth, isLoginRoute])
 
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
@@ -191,21 +219,10 @@ export default function App() {
       setSession(null)
       setPendingOtpAuth(null)
       setAuthNotice('Berhasil keluar.')
+      navigateTo('/login')
     } finally {
       setIsLoggingOut(false)
     }
-  }
-
-  if (isAnaraRoute) {
-    const leaveAnara = () => {
-      window.history.pushState({}, '', '/')
-      setIsAnaraRoute(false)
-    }
-    return (
-      <Suspense fallback={<div role="status">Memuat halaman Anara...</div>}>
-        <AnaraLandingPage onLogin={leaveAnara} onStart={leaveAnara} />
-      </Suspense>
-    )
   }
 
   if (isAuthLoading) {
@@ -247,11 +264,21 @@ export default function App() {
     )
   }
 
+  if (!isLoginRoute && !pendingOtpAuth) {
+    const goToLogin = () => navigateTo('/login')
+    return (
+      <Suspense fallback={<div role="status">Memuat halaman aruna...</div>}>
+        <AnaraLandingPage onLogin={goToLogin} onStart={goToLogin} />
+      </Suspense>
+    )
+  }
+
   return (
     <AuthPage
       initialNotice={authNotice}
       pendingOtpAuth={pendingOtpAuth}
       onPendingOtpHandled={() => setPendingOtpAuth(null)}
+      onBackToHome={() => navigateTo('/')}
       onAuthenticated={(nextSession) => {
         rehydratedUidRef.current = nextSession?.user?.uid || ''
         setPendingOtpAuth(null)

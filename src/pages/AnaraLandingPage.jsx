@@ -5,7 +5,7 @@ import AnaraFaqFooter from '../components/landing/AnaraFaqFooter'
 import '../components/landing/anara-landing.css'
 
 /**
- * Standalone, modular Anara Landing Page.
+ * Standalone, modular aruna Landing Page.
  * Does not modify existing authentication or dashboard logic.
  */
 export default function AnaraLandingPage({ onLogin, onStart, onDemo }) {

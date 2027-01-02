@@ -13,13 +13,13 @@ export default function AnaraHero({ onStart, onDemo }) {
             Kendali Finansial &amp; Business Insight dalam Satu Platform Aman
           </h1>
           <p className="an-hero-sub">
-            Anara menyatukan Dashboard Keuangan, Produk Keuangan, Laporan Otomatis,
+            aruna menyatukan Dashboard Keuangan, Produk Keuangan, Laporan Otomatis,
             serta kontrol persetujuan RBAC/SoD agar tim Anda mengambil keputusan lebih cepat
             dan tetap patuh terhadap audit.
           </p>
           <div className="an-hero-cta">
             <button type="button" className="an-btn an-btn-primary an-btn-lg" onClick={onStart}>
-              Mulai Gratis
+              Mulai Sekarang
             </button>
             <button type="button" className="an-btn an-btn-ghost an-btn-lg" onClick={onDemo}>
               Lihat Demo Dashboard
@@ -27,14 +27,14 @@ export default function AnaraHero({ onStart, onDemo }) {
           </div>
         </div>
 
-        <div className="an-mockup" aria-label="Pratinjau Dashboard Keuangan Anara">
+        <div className="an-mockup" aria-label="Pratinjau Dashboard Keuangan aruna">
           <div className="an-mockup-top">
             <div className="an-mockup-dots" aria-hidden="true">
               <span />
               <span />
               <span />
             </div>
-            <span>Anara · Dashboard Keuangan</span>
+            <span>aruna · Dashboard Keuangan</span>
             <span className="an-badge an-badge-growth">GROWTH</span>
           </div>
           <div className="an-mockup-body">
@@ -68,7 +68,7 @@ export default function AnaraHero({ onStart, onDemo }) {
 
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#475569' }}>
               <span>Persetujuan Mode: Persetujuan Dua Admin</span>
-              <span style={{ fontWeight: 700, color: '#0f766e' }}>Pemilik &amp; Admin Terverifikasi</span>
+              <span style={{ fontWeight: 700, color: '#181e54' }}>Pemilik &amp; Admin Terverifikasi</span>
             </div>
           </div>
         </div>

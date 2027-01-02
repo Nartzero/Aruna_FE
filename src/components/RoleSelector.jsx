@@ -65,15 +65,31 @@ function ChevronRightIcon() {
   )
 }
 
-export default function RoleSelector({ onSelect, notice = '' }) {
+export default function RoleSelector({ onSelect, onBackToHome, notice = '' }) {
   return (
     <main className="page">
       <section className="auth-card role-card" aria-labelledby="role-title">
         <div className="brand-header">
-          <span className="brand-mark" aria-hidden="true">
-            <img className="brand-logo" src="/aruna-logo.png" alt="" />
-            aruna
-          </span>
+          {onBackToHome ? (
+            <a
+              href="/"
+              className="brand-mark brand-mark-link"
+              aria-label="Kembali ke beranda aruna"
+              title="Kembali ke beranda aruna"
+              onClick={(e) => {
+                e.preventDefault()
+                onBackToHome()
+              }}
+            >
+              <img className="brand-logo" src="/aruna-logo.png" alt="" />
+              aruna
+            </a>
+          ) : (
+            <span className="brand-mark" aria-hidden="true">
+              <img className="brand-logo" src="/aruna-logo.png" alt="" />
+              aruna
+            </span>
+          )}
           <h1 id="role-title" className="auth-title role-title">
             Pilih Akses Masuk
           </h1>
